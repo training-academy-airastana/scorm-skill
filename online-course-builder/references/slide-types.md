@@ -20,7 +20,7 @@ Fields shared by every slide:
 | `id` | recommended (required for `open`) | latin id, unique, shown in LMS reports |
 | `type` | yes | one of the types below |
 | `title` | no | slide heading (HTML allowed); also the slide name in the menu |
-| `section` | no | module name, e.g. `"Модуль 1. Основы"` — shown above the title and groups slides in the menu. Put it on every slide of the module (or at least the first one) |
+| `section` | no | module name, e.g. `"Модуль 1. Основы"` — shown in the header next to the course title, splits the progress rail and groups slides in the menu. Put it on every slide of the module (or at least the first one) |
 | `menuTitle` | no | shorter name for the menu if `title` is long |
 | `audio` | no | narration `media/x.mp3`; controlled by the player bar. On `content` slides it gates Next until played to the end (unless `"requireMediaEnd": false`) |
 | `transcript` | with `audio` | full narration text (HTML) behind a "Текст диктора" button — for learners without sound and for accessibility. The validator warns if audio has no transcript |

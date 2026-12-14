@@ -29,6 +29,7 @@ for _stream in (sys.stdout, sys.stderr):
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAYER_DIR = os.path.join(SKILL_DIR, "assets", "player")
 PLAYER_FILES = ["index.html", "player.css", "player.js", "scorm.js"]
+PLAYER_DIRS = ["fonts"]   # bundled web fonts (Onest, SIL OFL) — courses must work offline
 
 TYPES = {"content", "video", "quiz", "open", "cards", "dragdrop", "sort", "fillblank", "scenario", "tabs", "hotspot", "results"}
 MAX_SLIDES = 40          # SCORM 1.2 suspend_data is 4096 chars — keep packages small
@@ -333,10 +334,15 @@ def build(course_dir, out_dir, course):
     os.makedirs(target)
     for f in PLAYER_FILES:
         shutil.copy2(os.path.join(PLAYER_DIR, f), target)
+    for d in PLAYER_DIRS:
+        if os.path.isdir(os.path.join(PLAYER_DIR, d)):
+            shutil.copytree(os.path.join(PLAYER_DIR, d), os.path.join(target, d))
     # title in index.html
     idx = os.path.join(target, "index.html")
     with open(idx, encoding="utf-8") as fh:
         html = fh.read().replace("<title>Course</title>", f"<title>{escape(course['title'])}</title>")
+    desc = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(course.get("description") or course["title"]))).strip()[:200]
+    html = html.replace('<meta name="viewport"', f'<meta name="description" content={quoteattr(desc)}>\n<meta name="viewport"', 1)
     lang = course.get("settings", {}).get("lang", "ru")
     html = html.replace('<html lang="ru">', f'<html lang="{escape(lang)}">')
     with open(idx, "w", encoding="utf-8") as fh:

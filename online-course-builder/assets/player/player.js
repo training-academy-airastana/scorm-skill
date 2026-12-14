@@ -1,5 +1,5 @@
 /*!
- * Standard course player v2.0 — SCORM 1.2.
+ * Standard course player v2.1 — SCORM 1.2.
  * DO NOT EDIT inside a course. All course content lives in course.json (built into content.js).
  * Change the player only in the skill itself, so every course stays identical.
  */
@@ -50,6 +50,7 @@
       again: 'Пройти заново', cont: 'Продолжить',
       score: 'Ваш результат', passed: 'Тест пройден', failed: 'Тест не пройден', passing: 'Проходной балл',
       retake: 'Пройти тест заново', noAttempts: 'Попытки закончились', answeredOf: 'Верных ответов: {a} из {b}',
+      correctCount: 'Верных ответов', ofN: '{a} из {b}',
       unanswered: 'Ответьте на все вопросы теста, чтобы увидеть результат.',
       courseDone: 'Курс завершён', courseDoneText: 'Вы прошли все материалы курса. Окно можно закрыть.',
       preview: 'Предпросмотр: прогресс сохраняется только в этом браузере',
@@ -80,6 +81,7 @@
       again: 'Try again', cont: 'Continue',
       score: 'Your score', passed: 'Passed', failed: 'Not passed', passing: 'Passing score',
       retake: 'Retake the quiz', noAttempts: 'No attempts left', answeredOf: 'Correct answers: {a} of {b}',
+      correctCount: 'Correct answers', ofN: '{a} of {b}',
       unanswered: 'Answer all quiz questions to see your result.',
       courseDone: 'Course complete', courseDoneText: 'You have finished the course. You can close this window.',
       preview: 'Preview mode: progress is saved in this browser only',
@@ -93,6 +95,7 @@
   };
   var T = merge(STRINGS[S.lang] || STRINGS.ru, S.strings);
   function t(k, vars) { var s = T[k] || k; for (var v in (vars || {})) s = s.replace('{' + v + '}', vars[v]); return s; }
+  function sentences() { return Array.prototype.filter.call(arguments, Boolean).map(function (x) { return /[.!?…]$/.test(x) ? x : x + '.'; }).join(' '); }
 
   /* ---------- helpers ---------- */
   function h(tag, attrs) {
@@ -229,20 +232,39 @@
     var map = { primary: '--cp-primary', accent: '--cp-accent', background: '--cp-bg', surface: '--cp-surface', text: '--cp-text', font: '--cp-font', radius: '--cp-radius' };
     for (var tk in map) if (S.theme[tk]) document.documentElement.style.setProperty(map[tk], S.theme[tk]);
   }
+  // text on a course colour must stay readable whatever colour the course picks (a pale yellow brand included)
+  function lightness(color) {
+    var probe = document.createElement('span'); probe.style.color = color; document.body.appendChild(probe);
+    var c = getComputedStyle(probe).color; probe.remove();
+    var ok = /oklch\(\s*([\d.]+)(%?)/.exec(c);
+    if (ok) return ok[2] ? ok[1] / 100 : +ok[1];
+    var m = c.match(/[\d.]+/g); if (!m || m.length < 3) return 0;
+    var lin = m.slice(0, 3).map(function (v) { v = v / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return Math.cbrt(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]); // ≈ perceptual lightness 0..1
+  }
+  ['primary', 'accent'].forEach(function (k) {
+    var v = getComputedStyle(document.documentElement).getPropertyValue('--cp-' + k).trim();
+    if (v) document.documentElement.style.setProperty('--cp-on-' + k, lightness(v) > 0.68 ? 'oklch(16% 0 0)' : 'oklch(99.5% 0.003 100)');
+  });
   document.documentElement.lang = S.lang;
   document.title = C.title || 'Course';
 
   var elCounter = h('div', { class: 'cp-counter' });
-  var elBar = h('div', { class: 'cp-progress-bar' });
+  var elSection = h('div', { class: 'cp-header-section' });
+  var lastSec = null, secOf = [];
+  var segs = slides.map(function (s, k) {
+    var startsSection = s.section && s.section !== lastSec; lastSec = s.section || lastSec; secOf[k] = lastSec;
+    return h('span', { class: 'cp-seg' + (startsSection && k > 0 ? ' cp-seg-section' : '') });
+  });
   var btnMenu = S.navigation.menu ? h('button', { class: 'cp-icon cp-menu-btn', type: 'button', 'aria-label': t('menu'), title: t('menu'), 'aria-expanded': 'false', html: ICON.menu, onclick: function () { toggleMenu(); } }) : null;
   var menuPanel = h('aside', { class: 'cp-menu', hidden: true, 'aria-label': t('menu') });
   var menuScrim = h('div', { class: 'cp-menu-scrim', hidden: true, onclick: function () { toggleMenu(false); } });
   var header = h('header', { class: 'cp-header' },
     btnMenu,
     S.logo ? h('img', { class: 'cp-logo', src: S.logo, alt: '' }) : null,
-    h('div', { class: 'cp-course-title', text: C.title || '' }),
+    h('div', { class: 'cp-titles' }, h('div', { class: 'cp-course-title', text: C.title || '' }), elSection),
     elCounter);
-  var progress = h('div', { class: 'cp-progress', role: 'progressbar', 'aria-label': 'progress' }, elBar);
+  var progress = h('div', { class: 'cp-progress', role: 'progressbar', 'aria-label': 'progress', 'aria-valuemin': '0', 'aria-valuemax': '100' }, segs);
   var stage = h('main', { class: 'cp-stage', id: 'cp-stage', tabindex: '-1' });
 
   var btnBack = h('button', { class: 'cp-btn cp-nav', type: 'button', html: ICON.prev + '<span>' + t('back') + '</span>', onclick: function () { go(state.i - 1); } });
@@ -256,7 +278,7 @@
     [0.75, 1, 1.25, 1.5, 1.75, 2].map(function (r) { return h('option', { value: String(r), text: r + '×' }); }));
   speedSel.value = '1';
   var mediaBox = h('div', { class: 'cp-media' }, btnPlay, seek, timeEl, btnMute, vol, speedSel);
-  var lockHint = h('div', { class: 'cp-lockhint', role: 'status' });
+  var lockHint = h('div', { class: 'cp-lockhint', role: 'status', hidden: true });
   var footer = h('footer', { class: 'cp-controls' }, btnBack, mediaBox, btnNext);
   var overlay = h('div', { class: 'cp-overlay', hidden: true });
   var previewBadge = lms ? null : h('div', { class: 'cp-preview', text: t('preview') });
@@ -371,19 +393,23 @@
     btnNext.classList.toggle('cp-locked', !last && !canNext());
     btnNext.setAttribute('aria-disabled', (!last && !canNext()) ? 'true' : 'false');
     var doneCount = slides.filter(isDone).length;
-    elBar.style.width = Math.round(doneCount / slides.length * 100) + '%';
+    segs.forEach(function (seg, k) {
+      seg.classList.toggle('cp-seg-done', isDone(slides[k]));
+      seg.classList.toggle('cp-seg-current', k === state.i);
+    });
+    elSection.textContent = plain(secOf[state.i] || '');
     progress.setAttribute('aria-valuenow', Math.round(doneCount / slides.length * 100));
     elCounter.textContent = (state.i + 1) + ' / ' + slides.length;
     lockHint.textContent = '';
-    lockHint.classList.remove('cp-show');
+    lockHint.hidden = true;
     if (!last && !canNext()) lockHint.dataset.msg = (s.type === 'video' || s.type === 'content') ? t('lockedMedia') : t('locked');
   }
   var hintTimer;
   function showLockHint() {
     lockHint.innerHTML = ICON.lock + '<span>' + (lockHint.dataset.msg || t('locked')) + '</span>';
-    lockHint.classList.add('cp-show');
+    lockHint.hidden = false;
     btnNext.classList.remove('cp-shake'); void btnNext.offsetWidth; btnNext.classList.add('cp-shake');
-    clearTimeout(hintTimer); hintTimer = setTimeout(function () { lockHint.classList.remove('cp-show'); }, 3500);
+    clearTimeout(hintTimer); hintTimer = setTimeout(function () { lockHint.hidden = true; }, 3500);
   }
   function go(i) {
     if (i < 0 || i >= slides.length || i === state.i) return;
@@ -431,7 +457,6 @@
     stage.innerHTML = '';
     var R = RENDER[s.type] || RENDER.content;
     var wrap = h('section', { class: 'cp-slide cp-type-' + s.type, 'data-slide': s.id });
-    if (s.section) wrap.appendChild(h('div', { class: 'cp-section', html: s.section }));
     if (s.title) wrap.appendChild(h('h1', { class: 'cp-slide-title', html: s.title }));
     var out = R(s, wrap) || {};
     if (s.transcript) {
@@ -516,7 +541,7 @@
     wrap.appendChild(h('div', { class: 'cp-question', html: s.question }));
     if (s.image) wrap.appendChild(h('figure', { class: 'cp-figure cp-q-figure' }, pic(s.image, s.imageAlt)));
     var hint = multiple ? t('chooseMany') : t('chooseOne');
-    if (S.quiz.attempts > 1) hint += ' · ' + t('attemptOf', { a: Math.min(state.a, S.quiz.attempts), b: S.quiz.attempts });
+    if (S.quiz.attempts > 1) hint = sentences(hint, t('attemptOf', { a: Math.min(state.a, S.quiz.attempts), b: S.quiz.attempts }));
     wrap.appendChild(h('div', { class: 'cp-hint', text: hint }));
     wrap.appendChild(list); wrap.appendChild(h('div', { class: 'cp-actions' }, btn)); wrap.appendChild(fb);
 
@@ -578,7 +603,7 @@
   RENDER.cards = function (s, wrap) {
     var seen = (state.x[s.id] && state.x[s.id].f) || [];
     var status = h('div', { class: 'cp-hint' });
-    function upd() { status.textContent = t('flipHint') + ' · ' + t('flipped', { a: seen.length, b: s.cards.length }); }
+    function upd() { status.textContent = sentences(t('flipped', { a: seen.length, b: s.cards.length }), t('flipHint')); }
     if (s.instruction) wrap.appendChild(h('div', { class: 'cp-instruction', html: s.instruction }));
     wrap.appendChild(status);
     wrap.appendChild(h('div', { class: 'cp-cards' }, s.cards.map(function (c, i) {
@@ -863,7 +888,7 @@
     var seen = (state.x[s.id] && state.x[s.id].f) || [];
     var need = s.requireAll !== false;
     var status = h('div', { class: 'cp-hint' });
-    function upd() { status.textContent = (need ? t('tabsHint') + ' · ' : '') + t('opened', { a: seen.length, b: s.items.length }); }
+    function upd() { status.textContent = sentences(t('opened', { a: seen.length, b: s.items.length }), need ? t('tabsHint') : ''); }
     function mark(i) {
       if (seen.indexOf(i) >= 0) return;
       seen.push(i); state.x[s.id] = { f: seen }; upd();
@@ -907,7 +932,7 @@
     var need = s.requireAll !== false;
     var status = h('div', { class: 'cp-hint' });
     var detail = h('div', { class: 'cp-hs-detail', 'aria-live': 'polite' }, h('div', { class: 'cp-hs-empty', text: t('hotspotEmpty') }));
-    function upd() { status.textContent = t('hotspotHint') + ' · ' + t('opened', { a: seen.length, b: s.spots.length }); }
+    function upd() { status.textContent = sentences(t('opened', { a: seen.length, b: s.spots.length }), t('hotspotHint')); }
     var dots = s.spots.map(function (sp, i) {
       return h('button', { class: 'cp-hs-dot' + (seen.indexOf(i) >= 0 ? ' cp-seen' : ''), type: 'button',
         style: 'left:' + pct(sp.x) + '%;top:' + pct(sp.y) + '%', 'aria-label': plain(sp.title) || String(i + 1), text: String(i + 1),
@@ -950,7 +975,9 @@
     var box = h('div', { class: 'cp-result ' + (pass ? 'cp-result-ok' : 'cp-result-bad') },
       h('div', { class: 'cp-result-label', text: t('score') }),
       h('div', { class: 'cp-result-big', text: r.score + '%' }),
-      h('div', { class: 'cp-hint', text: t('answeredOf', { a: r.ok, b: r.total }) + ' · ' + t('passing') + ': ' + S.quiz.passingScore + '%' }),
+      h('dl', { class: 'cp-result-facts' },
+        h('div', null, h('dt', { text: t('correctCount') }), h('dd', { text: t('ofN', { a: r.ok, b: r.total }) })),
+        h('div', null, h('dt', { text: t('passing') }), h('dd', { text: S.quiz.passingScore + '%' }))),
       h('h2', { text: pass ? t('passed') : t('failed') }),
       h('div', { class: 'cp-body', html: pass ? (s.passText || t('courseDoneText')) : (s.failText || '') }));
     if (!pass) {
@@ -976,7 +1003,7 @@
   /* ---------- start screen ---------- */
   var started = false;
   function begin(resume) {
-    started = true; overlay.hidden = true; overlay.innerHTML = '';
+    started = true; overlay.hidden = true; overlay.innerHTML = ''; root.classList.remove('cp-starting');
     if (!resume) {
       // "Start over" resets the learning path, but never gives a free quiz attempt:
       // - quiz passed, or attempts exhausted -> quiz answers and status stay frozen;
@@ -992,7 +1019,7 @@
   }
   var hasProgress = load();
   evaluate();
-  overlay.hidden = false;
+  overlay.hidden = false; root.classList.add('cp-starting');
   overlay.appendChild(h('div', { class: 'cp-start' },
     S.logo ? h('img', { class: 'cp-start-logo', src: S.logo, alt: '' }) : null,
     h('h1', { text: C.title || '' }),
@@ -1029,7 +1056,7 @@
   /* test hook */
   function byId(id) { for (var k = 0; k < slides.length; k++) if (slides[k].id === id) return slides[k]; return null; }
   window.CoursePlayer = {
-    version: '2.0', go: go, state: function () { return state; }, slides: slides,
+    version: '2.1', go: go, state: function () { return state; }, slides: slides,
     // test helpers (used by scripts/test_course.py): mark a slide done / answer a quiz question
     complete: function (id) { var s = byId(id); if (s) complete(s); return !!s; },
     answerQuiz: function (id, correct) {

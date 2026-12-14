@@ -40,7 +40,7 @@ forward lock until the slide is done, resume, scoring, attempts, pass/fail repor
 3. **Create the course folder** with `new_course.py`. The template has one example of every slide type — replace them, don't keep placeholders or `media/sample.svg`.
 4. **Write `course.json`** following `references/slide-types.md`:
    - meaningful latin slide `id`s (`intro`, `q-safety-1`, `open-reflection`) — they appear in LMS reports and in saved progress;
-   - `section` on slides to group them into modules (shown above the title and in the menu);
+   - `section` on slides to group them into modules (shown in the header next to the course title, as a gap in the progress rail, and in the menu);
    - an interactive slide every 3–5 content slides; choose the type by learning goal (table in `course-design.md`);
    - quiz at the end (one question per `quiz` slide), then a `results` slide;
    - every slide with `audio` gets a `transcript`.
@@ -66,9 +66,20 @@ forward lock until the slide is done, resume, scoring, attempts, pass/fail repor
 | `exercises.revealAfter` | `3` | after N failed checks show "Показать ответ" (0 = never) |
 | `media.autoplay` | `true` | start narration/video automatically on slide open |
 | `collect.url` | `""` | optional endpoint that receives every open answer as JSON POST (e.g. Google Apps Script) |
-| `theme` | — | `primary`, `accent`, `background`, `surface`, `text`, `font`, `radius` |
+| `theme` | — | `primary`, `accent`, `background`, `surface`, `text`, `font`, `radius` — see "Theme" below |
 | `logo` | — | `media/logo.png` |
 | `strings` | — | override any UI label, e.g. `{ "next": "Вперёд" }` |
+
+## Theme
+
+The player is a neutral ink-on-paper layout; the course's colours are its only accent, so any palette works.
+
+- Usually `primary` is enough: it colours buttons, the progress rail, links and selections. Use `accent` for callouts and highlights.
+- Text on `primary`/`accent` buttons is picked automatically (dark on light colours, white on dark ones). Don't add a text colour for buttons.
+- Hover, borders, muted text and soft fills are all derived from these colours. Don't try to set them.
+- Dark theme: set `background`, `surface` and `text` together (e.g. `#111418`, `#1a1e24`, `#e8eaed`).
+- Font: the player bundles **Onest** (Cyrillic incl. Kazakh, Latin; works offline). Set `font` only if the client has its own font, and list a fallback: `"Inter, Onest, sans-serif"`.
+- `radius` affects cards and images; controls keep their own rounding.
 
 ## Slide types at a glance
 
