@@ -1,0 +1,126 @@
+{
+  "id": "sample-course",
+  "title": "Пример курса",
+  "description": "Короткое описание курса для стартового экрана.",
+  "version": "1.0",
+  "settings": {
+    "lang": "ru",
+    "logo": "",
+    "theme": { "primary": "#1f5eff", "accent": "#ff8a00" },
+    "navigation": { "lockForward": true, "requireMediaEnd": true },
+    "quiz": { "passingScore": 80, "attempts": 3, "showCorrect": true },
+    "exercises": { "revealAfter": 3 },
+    "media": { "autoplay": true },
+    "collect": { "url": "" }
+  },
+  "slides": [
+    {
+      "id": "intro",
+      "type": "content",
+      "title": "Добро пожаловать",
+      "body": "<p>Это пример слайда с текстом и картинкой. Текст можно размечать простым HTML: <strong>жирный</strong>, <em>курсив</em>, ссылки.</p>",
+      "bullets": ["Что вы узнаете — пункт 1", "Пункт 2", "Пункт 3"],
+      "image": "media/sample.svg",
+      "imageAlt": "Иллюстрация",
+      "layout": "image-right",
+      "callout": "Совет: курс сохраняет прогресс — можно закрыть и вернуться позже."
+    },
+    {
+      "id": "cards-1",
+      "type": "cards",
+      "title": "Ключевые понятия",
+      "instruction": "Откройте все карточки, чтобы продолжить.",
+      "cards": [
+        { "front": "Термин 1", "back": "Определение термина 1" },
+        { "front": "Термин 2", "back": "Определение термина 2" },
+        { "front": "Термин 3", "back": "Определение термина 3" }
+      ]
+    },
+    {
+      "id": "dd-1",
+      "type": "dragdrop",
+      "title": "Распределите по группам",
+      "instruction": "Отнесите каждый пример к своей категории.",
+      "categories": [
+        { "id": "a", "label": "Категория А" },
+        { "id": "b", "label": "Категория Б" }
+      ],
+      "items": [
+        { "text": "Пример 1", "category": "a" },
+        { "text": "Пример 2", "category": "b" },
+        { "text": "Пример 3", "category": "a" },
+        { "text": "Пример 4", "category": "b" }
+      ],
+      "explanation": "Короткое пояснение, почему так."
+    },
+    {
+      "id": "sort-1",
+      "type": "sort",
+      "title": "Порядок действий",
+      "items": ["Первый шаг", "Второй шаг", "Третий шаг", "Четвёртый шаг"]
+    },
+    {
+      "id": "blank-1",
+      "type": "fillblank",
+      "title": "Заполните пропуски",
+      "text": "Столица Казахстана — [[Астана|Astana]]. Валюта — [[тенге|теңге]]."
+    },
+    {
+      "id": "case-1",
+      "type": "scenario",
+      "title": "Ситуация",
+      "intro": "Выберите, как поступить.",
+      "start": "n1",
+      "nodes": {
+        "n1": {
+          "speaker": "Клиент",
+          "text": "Я жду уже 20 минут! Почему так долго?",
+          "choices": [
+            { "text": "Извиниться и предложить решение", "next": "good", "feedback": "Хороший выбор: вы признали проблему.", "kind": "ok" },
+            { "text": "Сказать, что у всех так", "next": "bad", "feedback": "Клиент чувствует, что его не слышат.", "kind": "bad" }
+          ]
+        },
+        "good": { "end": true, "outcome": "good", "text": "Клиент успокоился и поблагодарил вас." },
+        "bad": { "end": true, "outcome": "bad", "text": "Клиент ушёл недовольным. Попробуйте другой вариант." }
+      }
+    },
+    {
+      "id": "reflection-1",
+      "type": "open",
+      "title": "Ваше мнение",
+      "question": "Как вы примените это в своей работе?",
+      "minLength": 20,
+      "hint": "Ответ увидит ваш руководитель/тренер."
+    },
+    {
+      "id": "q1",
+      "type": "quiz",
+      "title": "Тест: вопрос 1",
+      "question": "Какой вариант верный?",
+      "options": [
+        { "text": "Верный вариант", "correct": true },
+        { "text": "Неверный вариант" },
+        { "text": "Ещё неверный" }
+      ],
+      "explanation": "Пояснение к правильному ответу."
+    },
+    {
+      "id": "q2",
+      "type": "quiz",
+      "title": "Тест: вопрос 2",
+      "question": "Выберите все верные утверждения.",
+      "options": [
+        { "text": "Верно 1", "correct": true },
+        { "text": "Неверно" },
+        { "text": "Верно 2", "correct": true }
+      ]
+    },
+    {
+      "id": "results",
+      "type": "results",
+      "title": "Итоги",
+      "passText": "Поздравляем! Курс пройден.",
+      "failText": "Повторите материал и попробуйте снова."
+    }
+  ]
+}
