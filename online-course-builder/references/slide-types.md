@@ -19,8 +19,11 @@ Fields shared by every slide:
 |---|---|---|
 | `id` | recommended (required for `open`) | latin id, unique, shown in LMS reports |
 | `type` | yes | one of the types below |
-| `title` | no | slide heading (HTML allowed) |
+| `title` | no | slide heading (HTML allowed); also the slide name in the menu |
+| `section` | no | module name, e.g. `"Модуль 1. Основы"` — shown above the title and groups slides in the menu. Put it on every slide of the module (or at least the first one) |
+| `menuTitle` | no | shorter name for the menu if `title` is long |
 | `audio` | no | narration `media/x.mp3`; controlled by the player bar. On `content` slides it gates Next until played to the end (unless `"requireMediaEnd": false`) |
+| `transcript` | with `audio` | full narration text (HTML) behind a "Текст диктора" button — for learners without sound and for accessibility. The validator warns if audio has no transcript |
 | `autoplay` | no | `false` to stop autoplay on this slide |
 
 Text fields (`body`, `text`, `question`, options, card faces…) accept simple HTML: `<p> <strong> <em> <br> <a> <ul><li>`.
@@ -60,9 +63,10 @@ Completed when the video ends. Seeking beyond the watched part is blocked while 
   "multiple": false,                  // auto: true if >1 correct
   "shuffle": true,
   "explanation": "Почему так",
+  "image": "media/q1.png", "imageAlt": "…",   // optional picture for the question
   "feedback": { "correct": "Верно!", "incorrect": "Не совсем." } }
 ```
-Answered once per attempt. Score = correct quiz slides / all quiz slides × 100.
+Answered once per attempt. With `quiz.attempts > 1` the hint shows "Попытка N из M". Score = correct quiz slides / all quiz slides × 100.
 
 ## `results` — score, pass/fail, retake (put last)
 ```json
@@ -117,6 +121,32 @@ Write `items` in the CORRECT order; the player shuffles them. 3–8 items.
 ```
 `[[answer|alt1|alt2]]` — any alternative is accepted, case-insensitive, `ё = е`.
 
+## `tabs` — tabs or accordion (explore the content)
+```json
+{ "id": "rules", "type": "tabs", "title": "Три правила",
+  "instruction": "Откройте каждую вкладку",
+  "mode": "tabs",                    // tabs (default) | accordion
+  "items": [
+    { "title": "Правило 1", "body": "<p>…</p>", "image": "media/r1.png", "imageAlt": "…" },
+    { "title": "Правило 2", "body": "<p>…</p>" } ],
+  "requireAll": true }
+```
+Completed when every section has been opened (or immediately with `requireAll: false`, e.g. for an FAQ).
+2–7 tabs; for more, or for long titles, use `mode: "accordion"`. Great for: parallel ideas, steps, roles, FAQ.
+
+## `hotspot` — points on an image
+```json
+{ "id": "email-anatomy", "type": "hotspot", "title": "Разберём письмо",
+  "instruction": "Нажмите на каждую точку",
+  "image": "media/email.svg", "imageAlt": "Макет письма",
+  "spots": [
+    { "x": 18, "y": 12, "title": "Отправитель", "text": "<p>Домен paypa1.com вместо paypal.com</p>" },
+    { "x": 62, "y": 55, "title": "Ссылка", "text": "…" } ],
+  "requireAll": true }
+```
+`x`, `y` — position of the point in % of the image width/height (0–100; 0,0 = top-left). 2–8 points.
+The description opens next to the image (below it on phones). Great for: interface tours, document/equipment anatomy, "find the risks" in a photo.
+
 ## `scenario` — branching dialog / case
 ```json
 { "id": "case-angry", "type": "scenario", "title": "Недовольный клиент",
@@ -137,8 +167,22 @@ Completed on reaching any end node, or only a non-bad one if `requireGoodEnding:
 
 ---
 
+## SCORM interactions per type
+
+| type | `cmi.interactions` record |
+|---|---|
+| `quiz` | `choice`, response = option letters in the original order (`a,c`), pattern = correct letters |
+| `dragdrop` | `matching`, response = first try `0.a,1.b,…` (item index . category letter); `performance` if >10 items |
+| `sort` | `sequencing`, response = first try order of item indexes; `performance` if >10 items |
+| `fillblank` | `fill-in`, response = first try answers joined by commas |
+| `open` | `fill-in`, full text (cut to 255 only if the LMS rejects longer); result `neutral` |
+| `scenario` | `performance`, response = path of node ids `n1>n2>good` |
+
+`result` is `correct` only when solved on the first try without "Показать ответ".
+
 ## Course design defaults
 
+- Full guide: `references/course-design.md`.
 - Start with an intro `content` slide: what the learner will be able to do, how long it takes.
 - Course length: 10–25 slides per SCORM package; split longer material into modules (separate packages).
 - 5–10 quiz questions; distractors must be plausible; one question tests one idea.

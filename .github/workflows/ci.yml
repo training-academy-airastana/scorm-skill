@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  release:
+    types: [published]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax
+        run: |
+          python -m py_compile online-course-builder/scripts/*.py tools/*.py
+          node --check online-course-builder/assets/player/player.js
+          node --check online-course-builder/assets/player/scorm.js
+      - name: Install Playwright
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Template course — build and test in the LMS emulator
+        run: |
+          python online-course-builder/scripts/new_course.py /tmp/template-course --id template-course --title "Template"
+          python online-course-builder/scripts/build.py /tmp/template-course
+          python online-course-builder/scripts/test_course.py /tmp/template-course
+      - name: Example courses — build and test
+        run: |
+          for d in online-course-builder/assets/examples/*/; do
+            [ -f "$d/course.json" ] || continue
+            cp -r "$d" "/tmp/$(basename "$d")"
+            python online-course-builder/scripts/build.py "/tmp/$(basename "$d")"
+            python online-course-builder/scripts/test_course.py "/tmp/$(basename "$d")"
+          done
+      - name: Package .skill
+        run: python tools/package_skill.py --out build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: online-course-builder.skill
+          path: build/online-course-builder.skill
+      - name: Attach to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" build/online-course-builder.skill --clobber

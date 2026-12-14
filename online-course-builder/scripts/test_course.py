@@ -43,7 +43,7 @@ def find_package(course_dir):
 
 
 @contextmanager
-def serve(package):
+def serve(package, strict=True):
     """Раздаёт эмулятор и распакованный пакет с одного origin."""
     emulator_html = EMULATOR.read_bytes()
     package = package.resolve()
@@ -86,7 +86,7 @@ def serve(package):
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            query = urlencode({"course": "../course/index.html", "strict": "1"})
+            query = urlencode({"course": "../course/index.html", "strict": "1" if strict else "0"})
             yield f"http://127.0.0.1:{server.server_port}/lms-emulator/index.html?{query}"
         finally:
             server.shutdown()
