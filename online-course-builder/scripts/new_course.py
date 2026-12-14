@@ -3,7 +3,7 @@
 Create a new course folder from the standard template.
 
 Usage:
-    python3 new_course.py <target_dir> --id <course-id> --title "Название курса" [--lang ru|en]
+    python new_course.py <target_dir> --id <course-id> --title "Название курса" [--lang ru|en]   (python3 on macOS/Linux)
 
 Creates <target_dir>/course.json and <target_dir>/media/ with a sample image.
 Then edit course.json and run build.py.
@@ -14,6 +14,12 @@ import os
 import re
 import shutil
 import sys
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATE = os.path.join(SKILL_DIR, "assets", "template")

@@ -1,5 +1,5 @@
 /*!
- * SCORM 1.2 wrapper — part of the standard course player.
+ * SCORM 1.2 wrapper v2.0 — part of the standard course player.
  * DO NOT EDIT inside a course. Change it only in the skill, for all courses at once.
  */
 window.SCORM = (function () {
@@ -62,6 +62,7 @@ window.SCORM = (function () {
     set('cmi.core.exit', exitMode || '');
     commit();
     try { api.LMSFinish(''); } catch (e) {}
+    active = false; // the session is closed: any later get/set would only produce LMS errors
   }
 
   return {

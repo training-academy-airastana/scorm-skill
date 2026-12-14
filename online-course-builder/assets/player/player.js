@@ -1,5 +1,5 @@
 /*!
- * Standard course player v1.0 — SCORM 1.2.
+ * Standard course player v2.0 — SCORM 1.2.
  * DO NOT EDIT inside a course. All course content lives in course.json (built into content.js).
  * Change the player only in the skill itself, so every course stays identical.
  */
@@ -12,7 +12,7 @@
   /* ---------- settings ---------- */
   var DEFAULTS = {
     lang: 'ru',
-    navigation: { lockForward: true, requireMediaEnd: true },
+    navigation: { lockForward: true, requireMediaEnd: true, menu: true },
     quiz: { passingScore: 80, attempts: 0, showCorrect: true },
     exercises: { revealAfter: 3 },
     media: { autoplay: true },
@@ -53,7 +53,12 @@
       unanswered: 'Ответьте на все вопросы теста, чтобы увидеть результат.',
       courseDone: 'Курс завершён', courseDoneText: 'Вы прошли все материалы курса. Окно можно закрыть.',
       preview: 'Предпросмотр: прогресс сохраняется только в этом браузере',
-      slide: 'Слайд'
+      slide: 'Слайд', menu: 'Содержание', close: 'Закрыть',
+      mediaError: 'Не удалось загрузить аудио/видео. Можно перейти дальше.',
+      transcript: 'Текст диктора', hideTranscript: 'Скрыть текст',
+      tabsHint: 'Откройте все разделы, чтобы продолжить', opened: 'Открыто {a} из {b}',
+      hotspotHint: 'Нажмите на все отмеченные точки на изображении',
+      attemptOf: 'Попытка {a} из {b}', attemptsUsed: 'Все попытки теста использованы — результат сохранён.'
     },
     en: {
       next: 'Next', back: 'Back', play: 'Play', pause: 'Pause', mute: 'Mute', unmute: 'Unmute',
@@ -78,7 +83,12 @@
       unanswered: 'Answer all quiz questions to see your result.',
       courseDone: 'Course complete', courseDoneText: 'You have finished the course. You can close this window.',
       preview: 'Preview mode: progress is saved in this browser only',
-      slide: 'Slide'
+      slide: 'Slide', menu: 'Contents', close: 'Close',
+      mediaError: 'The audio/video could not be loaded. You can continue.',
+      transcript: 'Transcript', hideTranscript: 'Hide transcript',
+      tabsHint: 'Open every section to continue', opened: 'Opened {a} of {b}',
+      hotspotHint: 'Click every marked point on the image',
+      attemptOf: 'Attempt {a} of {b}', attemptsUsed: 'All quiz attempts are used — your result is saved.'
     }
   };
   var T = merge(STRINGS[S.lang] || STRINGS.ru, S.strings);
@@ -107,6 +117,8 @@
   function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var x = a[i]; a[i] = a[j]; a[j] = x; } return a; }
   function fmt(s) { if (!isFinite(s)) s = 0; s = Math.floor(s); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
   function norm(s) { return String(s).trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' '); }
+  function plain(html) { var d = document.createElement('div'); d.innerHTML = html || ''; return (d.textContent || '').replace(/\s+/g, ' ').trim(); }
+  function pct(v) { v = parseFloat(v); return isFinite(v) ? Math.max(0, Math.min(100, v)) : 50; }
 
   var ICON = {
     play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
@@ -116,6 +128,8 @@
     prev: '<svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>',
     next: '<svg viewBox="0 0 24 24"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg>',
     fs: '<svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>',
+    menu: '<svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>',
+    close: '<svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>',
     lock: '<svg viewBox="0 0 24 24"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 0 1 6 0v3H9z"/></svg>'
   };
 
@@ -215,7 +229,10 @@
 
   var elCounter = h('div', { class: 'cp-counter' });
   var elBar = h('div', { class: 'cp-progress-bar' });
+  var btnMenu = S.navigation.menu ? h('button', { class: 'cp-icon cp-menu-btn', type: 'button', 'aria-label': t('menu'), title: t('menu'), 'aria-expanded': 'false', html: ICON.menu, onclick: function () { toggleMenu(); } }) : null;
+  var menuPanel = h('aside', { class: 'cp-menu', hidden: true, 'aria-label': t('menu') });
   var header = h('header', { class: 'cp-header' },
+    btnMenu,
     S.logo ? h('img', { class: 'cp-logo', src: S.logo, alt: '' }) : null,
     h('div', { class: 'cp-course-title', text: C.title || '' }),
     elCounter);
@@ -239,7 +256,7 @@
   var previewBadge = lms ? null : h('div', { class: 'cp-preview', text: t('preview') });
 
   root.appendChild(header); root.appendChild(progress); root.appendChild(stage); root.appendChild(lockHint);
-  root.appendChild(footer); root.appendChild(overlay); if (previewBadge) root.appendChild(previewBadge);
+  root.appendChild(footer); root.appendChild(menuPanel); root.appendChild(overlay); if (previewBadge) root.appendChild(previewBadge);
 
   /* ---------- media ---------- */
   var media = null, maxWatched = 0, gated = false;
@@ -269,6 +286,15 @@
     el.addEventListener('play', updatePlay);
     el.addEventListener('pause', updatePlay);
     el.addEventListener('ended', function () { maxWatched = Infinity; updatePlay(); if (onEnd) onEnd(); });
+    // a missing/unsupported file must never trap the learner on a gated slide
+    el.addEventListener('error', function () {
+      if (media !== el) return;
+      maxWatched = Infinity; gated = false; setMediaEnabled(false);
+      var slideEl = stage.querySelector('.cp-slide');
+      if (slideEl && !slideEl.querySelector('.cp-media-error')) slideEl.appendChild(h('div', { class: 'cp-feedback cp-fb-bad cp-media-error', role: 'alert', text: t('mediaError') }));
+      if (window.console) console.warn('[player] media failed to load:', el.currentSrc || el.src);
+      if (onEnd) onEnd();
+    });
     mediaBox.classList.remove('cp-disabled');
     setMediaEnabled(true);
     updatePlay(); updateTime();
@@ -361,6 +387,37 @@
     state.i = i; render(); save(true);
   }
 
+  /* ---------- table of contents ---------- */
+  function reachable(i) {
+    if (!S.navigation.lockForward) return true;
+    for (var k = 0; k < i; k++) if (!isDone(slides[k])) return false;
+    return true;
+  }
+  function slideLabel(s, i) { return plain(s.menuTitle || s.title) || (t('slide') + ' ' + (i + 1)); }
+  function drawMenu() {
+    menuPanel.innerHTML = '';
+    menuPanel.appendChild(h('div', { class: 'cp-menu-head' }, h('strong', { text: t('menu') }),
+      h('button', { class: 'cp-icon', type: 'button', 'aria-label': t('close'), title: t('close'), html: ICON.close, onclick: function () { toggleMenu(false); } })));
+    var list = h('ol', { class: 'cp-menu-list' }), lastSec = null;
+    slides.forEach(function (s, i) {
+      if (s.section && s.section !== lastSec) { lastSec = s.section; list.appendChild(h('li', { class: 'cp-menu-sec', text: plain(s.section) })); }
+      var ok = reachable(i), cur = i === state.i, done = isDone(s);
+      list.appendChild(h('li', null, h('button', {
+        class: 'cp-menu-item' + (cur ? ' cp-current' : '') + (done ? ' cp-done' : ''), type: 'button', disabled: !ok,
+        'aria-current': cur ? 'step' : null, onclick: function () { toggleMenu(false); go(i); }
+      }, h('span', { class: 'cp-menu-num', html: done ? '✓' : (ok ? String(i + 1) : ICON.lock) }), h('span', { class: 'cp-menu-text', text: slideLabel(s, i) }))));
+    });
+    menuPanel.appendChild(list);
+  }
+  function toggleMenu(force) {
+    var open = typeof force === 'boolean' ? force : menuPanel.hidden;
+    if (open) drawMenu();
+    menuPanel.hidden = !open;
+    if (btnMenu) btnMenu.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) { var c = menuPanel.querySelector('.cp-current') || menuPanel.querySelector('button'); if (c) c.focus(); }
+    else if (btnMenu) btnMenu.focus();
+  }
+
   /* ---------- rendering ---------- */
   function render() {
     detachMedia();
@@ -368,8 +425,16 @@
     stage.innerHTML = '';
     var R = RENDER[s.type] || RENDER.content;
     var wrap = h('section', { class: 'cp-slide cp-type-' + s.type, 'data-slide': s.id });
+    if (s.section) wrap.appendChild(h('div', { class: 'cp-section', html: s.section }));
     if (s.title) wrap.appendChild(h('h1', { class: 'cp-slide-title', html: s.title }));
     var out = R(s, wrap) || {};
+    if (s.transcript) {
+      var tr = h('div', { class: 'cp-transcript', hidden: true, html: s.transcript });
+      var tb = h('button', { class: 'cp-btn cp-transcript-btn', type: 'button', 'aria-expanded': 'false', text: t('transcript'), onclick: function () {
+        tr.hidden = !tr.hidden; tb.textContent = tr.hidden ? t('transcript') : t('hideTranscript'); tb.setAttribute('aria-expanded', String(!tr.hidden));
+      } });
+      wrap.appendChild(h('div', { class: 'cp-transcript-box' }, tb, tr));
+    }
     // narration audio (any slide type)
     if (!out.media && s.audio) {
       var au = h('audio', { src: s.audio, preload: 'auto' });
@@ -443,7 +508,10 @@
     }));
     var btn = h('button', { class: 'cp-btn cp-primary', type: 'button', text: t('answer'), disabled: true, onclick: submit });
     wrap.appendChild(h('div', { class: 'cp-question', html: s.question }));
-    wrap.appendChild(h('div', { class: 'cp-hint', text: multiple ? t('chooseMany') : t('chooseOne') }));
+    if (s.image) wrap.appendChild(h('figure', { class: 'cp-figure cp-q-figure' }, pic(s.image, s.imageAlt)));
+    var hint = multiple ? t('chooseMany') : t('chooseOne');
+    if (S.quiz.attempts > 1) hint += ' · ' + t('attemptOf', { a: Math.min(state.a, S.quiz.attempts), b: S.quiz.attempts });
+    wrap.appendChild(h('div', { class: 'cp-hint', text: hint }));
     wrap.appendChild(list); wrap.appendChild(h('div', { class: 'cp-actions' }, btn)); wrap.appendChild(fb);
 
     function show(sel, ok) {
@@ -459,7 +527,7 @@
       setFeedback(fb, ok ? 'ok' : 'bad', '<strong>' + msg + '</strong>' + (s.explanation ? '<div>' + s.explanation + '</div>' : ''));
     }
     function submit() {
-      var sel = inputs.filter(function (x) { return x.checked; }).map(function (x) { return +x.value; }).sort();
+      var sel = inputs.filter(function (x) { return x.checked; }).map(function (x) { return +x.value; }).sort(function (a, b) { return a - b; });
       var ok = sel.length === correctIdx.length && sel.every(function (v, k) { return v === correctIdx[k]; });
       state.q[s.id] = { s: sel, ok: ok };
       var letters = function (arr) { return arr.map(function (i) { return String.fromCharCode(97 + i); }).join(','); };
@@ -468,7 +536,7 @@
       complete(s);
     }
     if (prev) show(prev.s, prev.ok);
-    return { interactive: true };
+    return { interactive: !prev };
   };
 
   /* open question — collected */
@@ -536,7 +604,7 @@
   /* drag & drop into categories */
   RENDER.dragdrop = function (s, wrap) {
     var solved = state.x[s.id] && state.x[s.id].ok;
-    var tries = 0, selected = null;
+    var tries = 0, selected = null, firstTry = null;
     var fb = feedbackBox();
     var pool = h('div', { class: 'cp-dd-pool', 'data-zone': '' });
     var zones = s.categories.map(function (c) {
@@ -566,6 +634,11 @@
     }
     [pool].concat(zones.map(function (z) { return z.querySelector('.cp-dd-items'); })).forEach(function (target) {
       var box = target.classList.contains('cp-dd-pool') ? target : target.parentNode;
+      box.setAttribute('tabindex', '0'); box.setAttribute('role', 'button');
+      box.addEventListener('keydown', function (e) {
+        if (e.target !== box || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault(); if (selected) { var c = selected; dropTo(target, c); c.focus(); }
+      });
       box.addEventListener('dragover', function (e) { e.preventDefault(); box.classList.add('cp-over'); });
       box.addEventListener('dragleave', function () { box.classList.remove('cp-over'); });
       box.addEventListener('drop', function (e) {
@@ -589,11 +662,24 @@
     function finish(revealed) {
       placeAllCorrect(); state.x[s.id] = { ok: 1 };
       setFeedback(fb, 'ok', '<strong>' + (revealed ? t('revealed') : ((s.feedback && s.feedback.correct) || t('allCorrect'))) + '</strong>' + (s.explanation ? '<div>' + s.explanation + '</div>' : ''));
-      if (lms && !revealed) SCORM.interaction({ id: s.id, type: 'matching', response: 'solved', result: tries === 1 ? 'correct' : 'wrong' });
+      if (lms) {
+        // SCORM 1.2 matching format: "<item>.<category>,…" with single characters; fall back to 'performance' if it does not fit
+        var fits = s.items.length <= 10 && s.categories.length <= 26;
+        var catChar = function (cid) { for (var k = 0; k < s.categories.length; k++) if (s.categories[k].id === cid) return String.fromCharCode(97 + k); return 'z'; };
+        var pattern = s.items.map(function (it, k) { return k + '.' + catChar(it.category); }).join(',');
+        SCORM.interaction(fits
+          ? { id: s.id, type: 'matching', response: firstTry || pattern, pattern: pattern, result: tries === 1 && !revealed ? 'correct' : 'wrong' }
+          : { id: s.id, type: 'performance', response: revealed ? 'revealed' : 'solved:' + tries, result: tries === 1 && !revealed ? 'correct' : 'wrong' });
+      }
       complete(s);
     }
     function check() {
       tries++;
+      if (tries === 1) {
+        var cats = {}; s.categories.forEach(function (c, k) { cats[c.id] = String.fromCharCode(97 + k); });
+        firstTry = chips.map(function (chip) { return { i: +chip.dataset.i, z: cats[chip.parentNode.dataset.zone] || 'z' }; })
+          .sort(function (a, b) { return a.i - b.i; }).map(function (x) { return x.i + '.' + x.z; }).join(',');
+      }
       var wrong = 0;
       chips.forEach(function (chip) {
         var zone = chip.parentNode.dataset.zone;
@@ -618,7 +704,7 @@
   /* sort into correct order */
   RENDER.sort = function (s, wrap) {
     var solved = state.x[s.id] && state.x[s.id].ok;
-    var tries = 0;
+    var tries = 0, firstTry = null;
     var order = s.items.map(function (_, i) { return i; });
     if (!solved) { var guard = 0; do { order = shuffle(order); guard++; } while (order.every(function (v, k) { return v === k; }) && guard < 10); }
     var list = h('ol', { class: 'cp-sort' });
@@ -651,11 +737,17 @@
       btn.hidden = true; var r = actions.querySelector('.cp-reveal'); if (r) r.remove();
       state.x[s.id] = { ok: 1 };
       setFeedback(fb, 'ok', '<strong>' + (revealed ? t('revealed') : ((s.feedback && s.feedback.correct) || t('allCorrect'))) + '</strong>' + (s.explanation ? '<div>' + s.explanation + '</div>' : ''));
-      if (lms && !revealed) SCORM.interaction({ id: s.id, type: 'sequencing', response: 'solved', result: tries === 1 ? 'correct' : 'wrong' });
+      if (lms) {
+        var fits = s.items.length <= 10, pattern = s.items.map(function (_, k) { return String(k); }).join(',');
+        SCORM.interaction(fits
+          ? { id: s.id, type: 'sequencing', response: firstTry || pattern, pattern: pattern, result: tries === 1 && !revealed ? 'correct' : 'wrong' }
+          : { id: s.id, type: 'performance', response: revealed ? 'revealed' : 'solved:' + tries, result: tries === 1 && !revealed ? 'correct' : 'wrong' });
+      }
       complete(s);
     }
     function check() {
       tries++;
+      if (tries === 1) firstTry = order.join(',');
       if (order.every(function (v, k) { return v === k; })) return finish(false);
       Array.prototype.forEach.call(list.children, function (li, pos) { li.classList.toggle('cp-right-item', order[pos] === pos); li.classList.toggle('cp-wrong-item', order[pos] !== pos); });
       setFeedback(fb, 'bad', (s.feedback && s.feedback.incorrect) || t('tryAgain'));
@@ -671,7 +763,7 @@
   /* fill in the blanks: "Text [[answer|alt]] text" */
   RENDER.fillblank = function (s, wrap) {
     var solved = state.x[s.id] && state.x[s.id].ok;
-    var tries = 0, inputs = [];
+    var tries = 0, inputs = [], firstTry = null;
     var parts = String(s.text).split(/(\[\[[^\]]+\]\])/);
     var para = h('div', { class: 'cp-blank-text' }, parts.map(function (p) {
       var m = p.match(/^\[\[([^\]]+)\]\]$/);
@@ -691,12 +783,13 @@
       if (revealed) inputs.forEach(function (i) { if (!i.disabled) i.value = i._answers[0]; });
       lockAll(); state.x[s.id] = { ok: 1, v: inputs.map(function (i) { return i.value; }) };
       setFeedback(fb, 'ok', '<strong>' + (revealed ? t('revealed') : ((s.feedback && s.feedback.correct) || t('allCorrect'))) + '</strong>' + (s.explanation ? '<div>' + s.explanation + '</div>' : ''));
-      if (lms && !revealed) SCORM.interaction({ id: s.id, type: 'fill-in', response: inputs.map(function (i) { return i.value; }).join(','), result: tries === 1 ? 'correct' : 'wrong' });
+      if (lms) SCORM.interaction({ id: s.id, type: 'fill-in', response: (firstTry || inputs.map(function (i) { return i.value; }).join(',')).slice(0, 255), result: tries === 1 && !revealed ? 'correct' : 'wrong' });
       complete(s);
     }
     function check() {
       if (btn.hidden) return;
       tries++;
+      if (tries === 1) firstTry = inputs.map(function (i) { return i.value.trim(); }).join(',');
       var bad = 0;
       inputs.forEach(function (i) {
         if (i.disabled) return;
@@ -754,6 +847,79 @@
     return { interactive: true };
   };
 
+  /* tabs / accordion: explore every section */
+  RENDER.tabs = function (s, wrap) {
+    var seen = (state.x[s.id] && state.x[s.id].f) || [];
+    var need = s.requireAll !== false;
+    var status = h('div', { class: 'cp-hint' });
+    function upd() { status.textContent = (need ? t('tabsHint') + ' · ' : '') + t('opened', { a: seen.length, b: s.items.length }); }
+    function mark(i) {
+      if (seen.indexOf(i) >= 0) return;
+      seen.push(i); state.x[s.id] = { f: seen }; upd();
+      if (seen.length >= s.items.length) complete(s); else save(false);
+    }
+    function body(it) { return [it.image ? pic(it.image, it.imageAlt, 'cp-img cp-tab-img') : null, h('div', { class: 'cp-body', html: it.body || '' })]; }
+    if (s.instruction) wrap.appendChild(h('div', { class: 'cp-instruction', html: s.instruction }));
+    wrap.appendChild(status);
+    if (s.mode === 'accordion') {
+      wrap.appendChild(h('div', { class: 'cp-accordion' }, s.items.map(function (it, i) {
+        var panel = h('div', { class: 'cp-acc-body', hidden: true }, body(it));
+        var head = h('button', { class: 'cp-acc-head' + (seen.indexOf(i) >= 0 ? ' cp-seen' : ''), type: 'button', 'aria-expanded': 'false', onclick: function () {
+          var open = panel.hidden; panel.hidden = !open;
+          head.setAttribute('aria-expanded', String(open)); head.classList.add('cp-seen');
+          if (open) mark(i);
+        } }, h('span', { html: it.title }), h('span', { class: 'cp-acc-icon', 'aria-hidden': 'true' }));
+        return h('div', { class: 'cp-acc-item' }, head, panel);
+      })));
+    } else {
+      var panel = h('div', { class: 'cp-tab-panel', role: 'tabpanel' });
+      var tabs = s.items.map(function (it, i) {
+        return h('button', { class: 'cp-tab' + (seen.indexOf(i) >= 0 ? ' cp-seen' : ''), type: 'button', role: 'tab', 'aria-selected': 'false', html: it.title, onclick: function () { select(i); } });
+      });
+      var select = function (i) {
+        tabs.forEach(function (b, k) { b.setAttribute('aria-selected', String(k === i)); b.classList.toggle('cp-active', k === i); });
+        tabs[i].classList.add('cp-seen');
+        panel.innerHTML = ''; body(s.items[i]).forEach(function (x) { if (x) panel.appendChild(x); });
+        mark(i);
+      };
+      wrap.appendChild(h('div', { class: 'cp-tabs', role: 'tablist' }, tabs));
+      wrap.appendChild(panel);
+      select(0);
+    }
+    upd();
+    return { interactive: need && seen.length < s.items.length };
+  };
+
+  /* hotspots on an image: click every point */
+  RENDER.hotspot = function (s, wrap) {
+    var seen = (state.x[s.id] && state.x[s.id].f) || [];
+    var need = s.requireAll !== false;
+    var status = h('div', { class: 'cp-hint' });
+    var detail = h('div', { class: 'cp-hs-detail', 'aria-live': 'polite' }, h('div', { class: 'cp-hs-empty', text: t('hotspotHint') }));
+    function upd() { status.textContent = t('hotspotHint') + ' · ' + t('opened', { a: seen.length, b: s.spots.length }); }
+    var dots = s.spots.map(function (sp, i) {
+      return h('button', { class: 'cp-hs-dot' + (seen.indexOf(i) >= 0 ? ' cp-seen' : ''), type: 'button',
+        style: 'left:' + pct(sp.x) + '%;top:' + pct(sp.y) + '%', 'aria-label': plain(sp.title) || String(i + 1), text: String(i + 1),
+        onclick: function () { showSpot(i); } });
+    });
+    function showSpot(i) {
+      dots.forEach(function (d, k) { d.classList.toggle('cp-active', k === i); });
+      dots[i].classList.add('cp-seen');
+      var sp = s.spots[i];
+      detail.innerHTML = '';
+      detail.appendChild(h('div', { class: 'cp-hs-card' }, sp.title ? h('h3', { html: sp.title }) : null, h('div', { class: 'cp-body', html: sp.text || '' })));
+      if (seen.indexOf(i) < 0) {
+        seen.push(i); state.x[s.id] = { f: seen }; upd();
+        if (seen.length >= s.spots.length) complete(s); else save(false);
+      }
+    }
+    if (s.instruction) wrap.appendChild(h('div', { class: 'cp-instruction', html: s.instruction }));
+    wrap.appendChild(status);
+    wrap.appendChild(h('div', { class: 'cp-hs' }, h('div', { class: 'cp-hs-stage' }, pic(s.image, s.imageAlt, 'cp-hs-img'), dots), detail));
+    upd();
+    return { interactive: need && seen.length < s.spots.length };
+  };
+
   /* results */
   RENDER.results = function (s, wrap) {
     if (!quizSlides.length) {
@@ -778,7 +944,7 @@
       h('div', { class: 'cp-body', html: pass ? (s.passText || t('courseDoneText')) : (s.failText || '') }));
     if (!pass) {
       if (attemptsLeft()) box.appendChild(h('div', { class: 'cp-actions' }, h('button', { class: 'cp-btn cp-primary', type: 'button', text: t('retake'), onclick: retake })));
-      else box.appendChild(h('div', { class: 'cp-hint', text: t('noAttempts') }));
+      else box.appendChild(h('div', { class: 'cp-hint', text: S.quiz.attempts ? t('attemptsUsed') : t('noAttempts') }));
     }
     wrap.appendChild(box);
     return {};
@@ -800,7 +966,15 @@
   var started = false;
   function begin(resume) {
     started = true; overlay.hidden = true; overlay.innerHTML = '';
-    if (!resume) { state = { i: 0, d: {}, q: {}, o: {}, x: {}, a: state.a || 1, st: state.st === 'passed' || state.st === 'completed' ? state.st : '' }; }
+    if (!resume) {
+      // "Start over" resets the learning path, but never gives a free quiz attempt:
+      // - quiz passed, or attempts exhausted -> quiz answers and status stay frozen;
+      // - quiz already started              -> discarding the answers uses up an attempt.
+      var a = state.a || 1, touched = Object.keys(state.q).length > 0;
+      var frozen = quizSlides.length && (state.st === 'passed' || (touched && !attemptsLeft()));
+      var keepSt = state.st === 'passed' || state.st === 'completed' || (frozen && state.st === 'failed');
+      state = { i: 0, d: {}, q: frozen ? state.q : {}, o: {}, x: {}, a: (touched && !frozen) ? a + 1 : a, st: keepSt ? state.st : '' };
+    }
     render(); save(true);
   }
   var hasProgress = load();
@@ -818,6 +992,7 @@
 
   /* ---------- keyboard ---------- */
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !menuPanel.hidden) { toggleMenu(false); return; }
     if (!started) return;
     var tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
@@ -828,7 +1003,10 @@
   });
 
   /* ---------- exit ---------- */
+  var exited = false;
   function exit() {
+    if (exited) return;
+    exited = true;
     save(true);
     if (lms) SCORM.finish(finalStatus ? '' : 'suspend');
   }
@@ -836,5 +1014,22 @@
   window.addEventListener('beforeunload', exit);
 
   /* test hook */
-  window.CoursePlayer = { go: go, state: function () { return state; }, slides: slides };
+  function byId(id) { for (var k = 0; k < slides.length; k++) if (slides[k].id === id) return slides[k]; return null; }
+  window.CoursePlayer = {
+    version: '2.0', go: go, state: function () { return state; }, slides: slides,
+    // test helpers (used by scripts/test_course.py): mark a slide done / answer a quiz question
+    complete: function (id) { var s = byId(id); if (s) complete(s); return !!s; },
+    answerQuiz: function (id, correct) {
+      var s = byId(id); if (!s || s.type !== 'quiz') return false;
+      var right = [], wrong = [];
+      s.options.forEach(function (o, k) { (o.correct ? right : wrong).push(k); });
+      var sel = correct === false ? (wrong.length ? [wrong[0]] : []) : right;
+      var ok = correct !== false;
+      state.q[s.id] = { s: sel, ok: ok };
+      if (lms) SCORM.interaction({ id: s.id, type: 'choice', response: sel.map(function (k) { return String.fromCharCode(97 + k); }).join(','), pattern: right.map(function (k) { return String.fromCharCode(97 + k); }).join(','), result: ok ? 'correct' : 'wrong' });
+      complete(s); if (s === currentSlide()) render();
+      return true;
+    },
+    menu: toggleMenu
+  };
 })();
