@@ -537,7 +537,7 @@
       var ok = sel.length === correctIdx.length && sel.every(function (v, k) { return v === correctIdx[k]; });
       state.q[s.id] = { s: sel, ok: ok };
       var letters = function (arr) { return arr.map(function (i) { return String.fromCharCode(97 + i); }).join(','); };
-      if (lms) SCORM.interaction({ id: s.id, type: 'choice', response: letters(sel), pattern: letters(correctIdx), result: ok ? 'correct' : 'wrong' });
+      if (lms) SCORM.interaction({ id: s.id, type: 'choice', response: letters(sel), pattern: correctIdx.length > 1 ? '{' + letters(correctIdx) + '}' : letters(correctIdx), result: ok ? 'correct' : 'wrong' });
       show(sel, ok);
       complete(s);
     }
@@ -679,7 +679,7 @@
         var catChar = function (cid) { for (var k = 0; k < s.categories.length; k++) if (s.categories[k].id === cid) return String.fromCharCode(97 + k); return 'z'; };
         var pattern = s.items.map(function (it, k) { return k + '.' + catChar(it.category); }).join(',');
         SCORM.interaction(fits
-          ? { id: s.id, type: 'matching', response: firstTry || pattern, pattern: pattern, result: tries === 1 && !revealed ? 'correct' : 'wrong' }
+          ? { id: s.id, type: 'matching', response: firstTry || pattern, pattern: '{' + pattern + '}', result: tries === 1 && !revealed ? 'correct' : 'wrong' }
           : { id: s.id, type: 'performance', response: revealed ? 'revealed' : 'solved:' + tries, result: tries === 1 && !revealed ? 'correct' : 'wrong' });
       }
       complete(s);
@@ -743,12 +743,12 @@
       });
     }
     function move(pos, d) { var v = order[pos]; order[pos] = order[pos + d]; order[pos + d] = v; draw(false); }
-    function finish(revealed) {
+    function finish(revealed, restoring) {
       order = s.items.map(function (_, i) { return i; }); draw(true);
       btn.hidden = true; var r = actions.querySelector('.cp-reveal'); if (r) r.remove();
       state.x[s.id] = { ok: 1 };
       setFeedback(fb, 'ok', '<strong>' + (revealed ? t('revealed') : ((s.feedback && s.feedback.correct) || t('allCorrect'))) + '</strong>' + (s.explanation ? '<div>' + s.explanation + '</div>' : ''));
-      if (lms) {
+      if (lms && !restoring) {
         var fits = s.items.length <= 10, pattern = s.items.map(function (_, k) { return String(k); }).join(',');
         SCORM.interaction(fits
           ? { id: s.id, type: 'sequencing', response: firstTry || pattern, pattern: pattern, result: tries === 1 && !revealed ? 'correct' : 'wrong' }
@@ -767,7 +767,7 @@
     if (s.instruction) wrap.appendChild(h('div', { class: 'cp-instruction', html: s.instruction }));
     wrap.appendChild(h('div', { class: 'cp-hint', text: t('sortHint') }));
     wrap.appendChild(list); wrap.appendChild(actions); wrap.appendChild(fb);
-    if (solved) { finish(true); setFeedback(fb, 'ok', '<strong>' + t('allCorrect') + '</strong>'); } else draw(false);
+    if (solved) { finish(true, true); setFeedback(fb, 'ok', '<strong>' + t('allCorrect') + '</strong>'); } else draw(false);
     return { interactive: true };
   };
 
@@ -967,7 +967,7 @@
     delete state.d[currentSlide().id];
     state.st = '';
     var first = slides.indexOf(quizSlides[0]);
-    if (S.quiz.retakeFrom) { var rf = slides.findIndex(function (x) { return x.id === S.quiz.retakeFrom; }); if (rf >= 0) first = rf; }
+    if (S.quiz.retakeFrom) { var rf = slides.findIndex(function (x) { return x.id === S.quiz.retakeFrom; }); if (rf >= 0 && rf < first) first = rf; }
     for (var k = first; k < slides.length; k++) if (slides[k].type === 'quiz' || slides[k].type === 'results') delete state.d[slides[k].id];
     if (lms) SCORM.set('cmi.core.lesson_status', 'incomplete');
     state.i = first; render(); save(true);
@@ -984,7 +984,9 @@
       var a = state.a || 1, touched = Object.keys(state.q).length > 0;
       var frozen = quizSlides.length && (state.st === 'passed' || (touched && !attemptsLeft()));
       var keepSt = state.st === 'passed' || state.st === 'completed' || (frozen && state.st === 'failed');
+      var wasSt = state.st;
       state = { i: 0, d: {}, q: frozen ? state.q : {}, o: {}, x: {}, a: (touched && !frozen) ? a + 1 : a, st: keepSt ? state.st : '' };
+      if (lms && wasSt && !state.st) SCORM.set('cmi.core.lesson_status', 'incomplete');
     }
     render(); save(true);
   }

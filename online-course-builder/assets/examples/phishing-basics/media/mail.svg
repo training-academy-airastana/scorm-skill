@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 528" role="img" aria-labelledby="title">
+  <title id="title">Письмо с просьбой подтвердить доступ к почте</title>
+  <rect width="760" height="528" rx="24" fill="#eaf3f0"/>
+  <rect x="21" y="21" width="718" height="486" rx="18" fill="#fff" stroke="#c9ddd6" stroke-width="2"/>
+  <g fill="#183831" font-family="Arial, sans-serif">
+    <text x="51" y="67" font-size="18" font-weight="700" fill="#0f6e5f">ВХОДЯЩИЕ</text>
+    <text x="51" y="106" font-size="31" font-weight="700">Подтвердите доступ к почте</text>
+    <text x="51" y="145" font-size="22"><tspan font-weight="700">От:</tspan> Служба IT · helpdesk@access.example.net</text>
+    <path d="M51 174H647" stroke="#c9ddd6" stroke-width="2"/>
+    <text x="51" y="219" font-size="27">Уважаемый сотрудник!</text>
+    <rect x="50" y="244" width="595" height="62" rx="10" fill="#fff2d1"/>
+    <text x="70" y="284" font-size="25" font-weight="700">Доступ отключится через 15 минут.</text>
+    <text x="51" y="331" font-size="21">Чтобы сохранить доступ, подтвердите вход:</text>
+    <rect x="50" y="345" width="595" height="42" rx="9" fill="#eaf3f0"/>
+    <text x="69" y="373" font-size="23" font-weight="700" fill="#0f6e5f">access.example.net/confirm</text>
+    <path d="M51 409H647" stroke="#c9ddd6" stroke-width="2"/>
+    <rect x="50" y="427" width="373" height="51" rx="10" fill="#f5f7f6" stroke="#d5e3df"/>
+    <path d="M78 455l8-8a5 5 0 0 1 7 7l-12 12a7 7 0 0 1-10-10l11-11" fill="none" stroke="#0f6e5f" stroke-width="2.5" stroke-linecap="round"/>
+    <text x="106" y="461" font-size="23">Инструкция.zip</text>
+  </g>
+</svg>

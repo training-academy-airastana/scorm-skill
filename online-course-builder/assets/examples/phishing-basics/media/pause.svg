@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 420" role="img" aria-labelledby="title">
+  <title id="title">Письмо под лупой и значок паузы</title>
+  <rect width="560" height="420" rx="28" fill="#eaf3f0"/>
+  <circle cx="279" cy="216" r="157" fill="#d6e9e2"/>
+  <path d="M58 135h443M58 300h443M147 53v314M414 53v314" fill="none" stroke="#b5d4c9" stroke-width="2" stroke-dasharray="4 9"/>
+  <rect x="105" y="136" width="304" height="176" rx="20" fill="#b5d4c9"/>
+  <rect x="95" y="124" width="304" height="176" rx="20" fill="#fff" stroke="#0f6e5f" stroke-width="4"/>
+  <path d="M106 139l124 93a25 25 0 0 0 30 0l125-93M107 289l84-69m198 69-70-61" fill="none" stroke="#0f6e5f" stroke-width="4" stroke-linecap="round"/>
+  <path d="m401 263 69 69" stroke="#133c34" stroke-width="27" stroke-linecap="round"/>
+  <circle cx="343" cy="207" r="76" fill="#eaf3f0" stroke="#0f6e5f" stroke-width="10"/>
+  <circle cx="343" cy="207" r="53" fill="#f2a900"/>
+  <rect x="326" y="184" width="12" height="46" rx="3" fill="#183831"/>
+  <rect x="348" y="184" width="12" height="46" rx="3" fill="#183831"/>
+  <text x="35" y="387" fill="#183831" font-family="Arial, sans-serif" font-size="24" font-weight="700">Пауза перед кликом</text>
+</svg>

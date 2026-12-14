@@ -54,6 +54,9 @@ class Report:
 def check_file(rep, course_dir, where, path, kinds):
     if not path:
         return
+    if not isinstance(path, str):
+        rep.err(where, f"путь к файлу должен быть строкой, а не {type(path).__name__}")
+        return
     if re.match(r"^(https?:)?//", path):
         rep.warn(where, f"внешняя ссылка {path} — в LMS без интернета не откроется, лучше положить файл в media/")
         return
@@ -85,13 +88,157 @@ def check_html_refs(rep, course_dir, where, value):
         check_file(rep, course_dir, where + " (ссылка в тексте)", ref, None)
 
 
+LIST_FIELDS = {"options", "items", "cards", "categories", "spots", "bullets", "choices"}
+
+
 def need(rep, where, s, *keys):
     ok = True
     for k in keys:
-        if s.get(k) in (None, "", []):
+        v = s.get(k)
+        if v in (None, "", [], {}):
             rep.err(where, f"нет обязательного поля «{k}»")
             ok = False
+        elif k in LIST_FIELDS and not isinstance(v, list):
+            rep.err(where, f"«{k}» должен быть списком […]")
+            ok = False
+        elif k == "nodes" and not isinstance(v, dict):
+            rep.err(where, "«nodes» должен быть объектом {\"id\": {…}}")
+            ok = False
     return ok
+
+
+def validate_slide(rep, course_dir, s, t, where):
+    """Type-specific checks of one slide. Returns True if it is a quiz."""
+    has_quiz = False
+    if s.get("audio"):
+        check_file(rep, course_dir, where + " audio", s["audio"], AUDIO_EXT)
+    if s.get("image"):
+        check_file(rep, course_dir, where + " image", s["image"], IMAGE_EXT)
+    for f in HTML_FIELDS + ("title", "bullets"):
+        check_html_refs(rep, course_dir, where, s.get(f))
+    if s.get("audio") and not s.get("transcript"):
+        rep.warn(where, "есть озвучка, но нет transcript — добавьте текст диктора (доступность, работа без звука)")
+
+    if t == "content":
+        if not (s.get("body") or s.get("bullets") or s.get("image")):
+            rep.err(where, "нужно хотя бы одно из: body, bullets, image")
+    elif t == "video":
+        if need(rep, where, s, "src"):
+            check_file(rep, course_dir, where + " src", s["src"], VIDEO_EXT)
+        if s.get("poster"):
+            check_file(rep, course_dir, where + " poster", s["poster"], IMAGE_EXT)
+        if s.get("captions"):
+            check_file(rep, course_dir, where + " captions", s["captions"], {".vtt"})
+    elif t == "quiz":
+        has_quiz = True
+        if need(rep, where, s, "question", "options"):
+            if not all(isinstance(o, dict) and o.get("text") for o in s["options"]):
+                rep.err(where, "каждый вариант ответа — объект с полем text: {\"text\": \"…\", \"correct\": true}")
+                return has_quiz
+            if len(s["options"]) < 2:
+                rep.err(where, "нужно минимум 2 варианта ответа")
+            if not any(o.get("correct") for o in s["options"]):
+                rep.err(where, "ни один вариант не отмечен correct: true")
+            if len(s["options"]) > 26:
+                rep.err(where, "максимум 26 вариантов")
+    elif t == "open":
+        need(rep, where, s, "question")
+        if not s.get("id"):
+            rep.err(where, "у открытого вопроса обязательно задайте свой id — по нему собираются ответы")
+    elif t == "cards":
+        if need(rep, where, s, "cards"):
+            for i, c in enumerate(s["cards"], 1):
+                if not c.get("front") or not c.get("back"):
+                    rep.err(where, f"карточка {i}: нужны front и back")
+                if c.get("image"):
+                    check_file(rep, course_dir, where + f" карточка {i}", c["image"], IMAGE_EXT)
+    elif t == "dragdrop":
+        if need(rep, where, s, "categories", "items"):
+            cats = {c.get("id") for c in s["categories"]}
+            for i, it in enumerate(s["items"], 1):
+                if it.get("category") not in cats:
+                    rep.err(where, f"элемент {i} «{it.get('text')}»: категория «{it.get('category')}» не найдена")
+            if len(s["categories"]) > 4:
+                rep.warn(where, "больше 4 категорий плохо помещается на экран")
+            if len({c.get("id") for c in s["categories"]}) != len(s["categories"]):
+                rep.err(where, "у категорий повторяются id")
+    elif t == "sort":
+        if need(rep, where, s, "items"):
+            if len(s["items"]) < 3:
+                rep.err(where, "для сортировки нужно минимум 3 элемента")
+            if len(set(map(str, s["items"]))) != len(s["items"]):
+                rep.err(where, "в items есть одинаковые пункты — правильный порядок становится неоднозначным")
+            if len(s["items"]) > 8:
+                rep.warn(where, "больше 8 пунктов тяжело сортировать, особенно на телефоне")
+    elif t == "fillblank":
+        if need(rep, where, s, "text") and not re.search(r"\[\[[^\]]+\]\]", s["text"]):
+            rep.err(where, "в text нет пропусков вида [[ответ]] или [[ответ|вариант]]")
+    elif t == "tabs":
+        if need(rep, where, s, "items"):
+            if s.get("mode", "tabs") not in ("tabs", "accordion"):
+                rep.err(where, "mode — tabs или accordion")
+            for i, it in enumerate(s["items"], 1):
+                if not isinstance(it, dict) or not it.get("title") or not (it.get("body") or it.get("image")):
+                    rep.err(where, f"раздел {i}: нужны title и body (или image)")
+                    continue
+                if it.get("image"):
+                    check_file(rep, course_dir, where + f" раздел {i}", it["image"], IMAGE_EXT)
+                check_html_refs(rep, course_dir, where + f" раздел {i}", it.get("body"))
+            if len(s["items"]) < 2:
+                rep.err(where, "нужно минимум 2 раздела")
+            if len(s["items"]) > 7 and s.get("mode") != "accordion":
+                rep.warn(where, "больше 7 вкладок не помещается в строку — используйте mode: accordion")
+    elif t == "hotspot":
+        if need(rep, where, s, "image", "spots"):
+            for i, sp in enumerate(s["spots"], 1):
+                if not isinstance(sp, dict) or not sp.get("text"):
+                    rep.err(where, f"точка {i}: нужен text")
+                    continue
+                for k in ("x", "y"):
+                    v = sp.get(k)
+                    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 100:
+                        rep.err(where, f"точка {i}: {k} — число 0–100 (проценты от ширины/высоты картинки)")
+            if not s.get("imageAlt"):
+                rep.warn(where, "добавьте imageAlt — описание картинки для экранного диктора")
+            if len(s["spots"]) > 8:
+                rep.warn(where, "больше 8 точек перегружают картинку")
+    elif t == "scenario":
+        if need(rep, where, s, "start", "nodes"):
+            nodes = s["nodes"]
+            if s["start"] not in nodes:
+                rep.err(where, f"start «{s['start']}» нет среди nodes")
+            ends = 0
+            for nid, node in nodes.items():
+                if not node.get("text"):
+                    rep.err(where, f"узел {nid}: нет text")
+                if node.get("image"):
+                    check_file(rep, course_dir, where + f" узел {nid}", node["image"], IMAGE_EXT)
+                if node.get("end"):
+                    ends += 1
+                    continue
+                if not node.get("choices"):
+                    rep.err(where, f"узел {nid}: нет choices и не отмечен end: true")
+                for c in node.get("choices", []):
+                    if c.get("next") not in nodes:
+                        rep.err(where, f"узел {nid}: переход на несуществующий узел «{c.get('next')}»")
+            if not ends:
+                rep.err(where, "нет ни одного финального узла (end: true)")
+            # reachability
+            seen, stack = set(), [s["start"]]
+            while stack:
+                x = stack.pop()
+                if x in seen or x not in nodes:
+                    continue
+                seen.add(x)
+                stack += [c.get("next") for c in nodes[x].get("choices", [])]
+            for nid in nodes:
+                if nid not in seen:
+                    rep.warn(where, f"узел {nid} недостижим")
+            if s.get("requireGoodEnding") and not any(
+                    nodes[n].get("end") and nodes[n].get("outcome") != "bad" for n in seen if n in nodes):
+                rep.err(where, "requireGoodEnding: true, но нет достижимой концовки с outcome не «bad» — ученик застрянет")
+
+    return has_quiz
 
 
 def validate(course, course_dir):
@@ -105,6 +252,13 @@ def validate(course, course_dir):
     if course.get("id") and not re.match(r"^[A-Za-z0-9_\-]+$", course["id"]):
         rep.err("course.json", "id курса — только латиница, цифры, - и _")
     st = course.get("settings", {})
+    if not isinstance(st, dict):
+        rep.err("course.json", "settings должен быть объектом {…}")
+        st = {}
+    for key in ("quiz", "navigation", "theme", "exercises", "media", "collect"):
+        if key in st and not isinstance(st[key], dict):
+            rep.err(f"settings.{key}", "должен быть объектом {…}")
+            st[key] = {}
     if st.get("logo"):
         check_file(rep, course_dir, "settings.logo", st["logo"], IMAGE_EXT)
     ps = st.get("quiz", {}).get("passingScore", 80)
@@ -140,137 +294,18 @@ def validate(course, course_dir):
         if t not in TYPES:
             rep.err(where, f"неизвестный тип «{t}». Допустимые: {', '.join(sorted(TYPES))}")
             continue
-        if s.get("audio"):
-            check_file(rep, course_dir, where + " audio", s["audio"], AUDIO_EXT)
-        if s.get("image"):
-            check_file(rep, course_dir, where + " image", s["image"], IMAGE_EXT)
-        for f in HTML_FIELDS + ("title", "bullets"):
-            check_html_refs(rep, course_dir, where, s.get(f))
-        if s.get("audio") and not s.get("transcript"):
-            rep.warn(where, "есть озвучка, но нет transcript — добавьте текст диктора (доступность, работа без звука)")
-
-        if t == "content":
-            if not (s.get("body") or s.get("bullets") or s.get("image")):
-                rep.err(where, "нужно хотя бы одно из: body, bullets, image")
-        elif t == "video":
-            if need(rep, where, s, "src"):
-                check_file(rep, course_dir, where + " src", s["src"], VIDEO_EXT)
-            if s.get("poster"):
-                check_file(rep, course_dir, where + " poster", s["poster"], IMAGE_EXT)
-            if s.get("captions"):
-                check_file(rep, course_dir, where + " captions", s["captions"], {".vtt"})
-        elif t == "quiz":
-            has_quiz = True
-            if need(rep, where, s, "question", "options"):
-                if not all(isinstance(o, dict) and o.get("text") for o in s["options"]):
-                    rep.err(where, "каждый вариант ответа — объект с полем text: {\"text\": \"…\", \"correct\": true}")
-                    continue
-                if len(s["options"]) < 2:
-                    rep.err(where, "нужно минимум 2 варианта ответа")
-                if not any(o.get("correct") for o in s["options"]):
-                    rep.err(where, "ни один вариант не отмечен correct: true")
-                if len(s["options"]) > 26:
-                    rep.err(where, "максимум 26 вариантов")
-        elif t == "open":
-            need(rep, where, s, "question")
-            if not s.get("id"):
-                rep.err(where, "у открытого вопроса обязательно задайте свой id — по нему собираются ответы")
-        elif t == "cards":
-            if need(rep, where, s, "cards"):
-                for i, c in enumerate(s["cards"], 1):
-                    if not c.get("front") or not c.get("back"):
-                        rep.err(where, f"карточка {i}: нужны front и back")
-                    if c.get("image"):
-                        check_file(rep, course_dir, where + f" карточка {i}", c["image"], IMAGE_EXT)
-        elif t == "dragdrop":
-            if need(rep, where, s, "categories", "items"):
-                cats = {c.get("id") for c in s["categories"]}
-                for i, it in enumerate(s["items"], 1):
-                    if it.get("category") not in cats:
-                        rep.err(where, f"элемент {i} «{it.get('text')}»: категория «{it.get('category')}» не найдена")
-                if len(s["categories"]) > 4:
-                    rep.warn(where, "больше 4 категорий плохо помещается на экран")
-                if len({c.get("id") for c in s["categories"]}) != len(s["categories"]):
-                    rep.err(where, "у категорий повторяются id")
-        elif t == "sort":
-            if need(rep, where, s, "items"):
-                if len(s["items"]) < 3:
-                    rep.err(where, "для сортировки нужно минимум 3 элемента")
-                if len(set(map(str, s["items"]))) != len(s["items"]):
-                    rep.err(where, "в items есть одинаковые пункты — правильный порядок становится неоднозначным")
-                if len(s["items"]) > 8:
-                    rep.warn(where, "больше 8 пунктов тяжело сортировать, особенно на телефоне")
-        elif t == "fillblank":
-            if need(rep, where, s, "text") and not re.search(r"\[\[[^\]]+\]\]", s["text"]):
-                rep.err(where, "в text нет пропусков вида [[ответ]] или [[ответ|вариант]]")
-        elif t == "tabs":
-            if need(rep, where, s, "items"):
-                if s.get("mode", "tabs") not in ("tabs", "accordion"):
-                    rep.err(where, "mode — tabs или accordion")
-                for i, it in enumerate(s["items"], 1):
-                    if not isinstance(it, dict) or not it.get("title") or not (it.get("body") or it.get("image")):
-                        rep.err(where, f"раздел {i}: нужны title и body (или image)")
-                        continue
-                    if it.get("image"):
-                        check_file(rep, course_dir, where + f" раздел {i}", it["image"], IMAGE_EXT)
-                    check_html_refs(rep, course_dir, where + f" раздел {i}", it.get("body"))
-                if len(s["items"]) < 2:
-                    rep.err(where, "нужно минимум 2 раздела")
-                if len(s["items"]) > 7 and s.get("mode") != "accordion":
-                    rep.warn(where, "больше 7 вкладок не помещается в строку — используйте mode: accordion")
-        elif t == "hotspot":
-            if need(rep, where, s, "image", "spots"):
-                for i, sp in enumerate(s["spots"], 1):
-                    if not isinstance(sp, dict) or not sp.get("text"):
-                        rep.err(where, f"точка {i}: нужен text")
-                        continue
-                    for k in ("x", "y"):
-                        v = sp.get(k)
-                        if not isinstance(v, (int, float)) or not 0 <= v <= 100:
-                            rep.err(where, f"точка {i}: {k} — число 0–100 (проценты от ширины/высоты картинки)")
-                if not s.get("imageAlt"):
-                    rep.warn(where, "добавьте imageAlt — описание картинки для экранного диктора")
-                if len(s["spots"]) > 8:
-                    rep.warn(where, "больше 8 точек перегружают картинку")
-        elif t == "scenario":
-            if need(rep, where, s, "start", "nodes"):
-                nodes = s["nodes"]
-                if s["start"] not in nodes:
-                    rep.err(where, f"start «{s['start']}» нет среди nodes")
-                ends = 0
-                for nid, node in nodes.items():
-                    if not node.get("text"):
-                        rep.err(where, f"узел {nid}: нет text")
-                    if node.get("image"):
-                        check_file(rep, course_dir, where + f" узел {nid}", node["image"], IMAGE_EXT)
-                    if node.get("end"):
-                        ends += 1
-                        continue
-                    if not node.get("choices"):
-                        rep.err(where, f"узел {nid}: нет choices и не отмечен end: true")
-                    for c in node.get("choices", []):
-                        if c.get("next") not in nodes:
-                            rep.err(where, f"узел {nid}: переход на несуществующий узел «{c.get('next')}»")
-                if not ends:
-                    rep.err(where, "нет ни одного финального узла (end: true)")
-                # reachability
-                seen, stack = set(), [s["start"]]
-                while stack:
-                    x = stack.pop()
-                    if x in seen or x not in nodes:
-                        continue
-                    seen.add(x)
-                    stack += [c.get("next") for c in nodes[x].get("choices", [])]
-                for nid in nodes:
-                    if nid not in seen:
-                        rep.warn(where, f"узел {nid} недостижим")
-                if s.get("requireGoodEnding") and not any(
-                        nodes[n].get("end") and nodes[n].get("outcome") != "bad" for n in seen if n in nodes):
-                    rep.err(where, "requireGoodEnding: true, но нет достижимой концовки с outcome не «bad» — ученик застрянет")
-
+        try:
+            has_quiz = validate_slide(rep, course_dir, s, t, where) or has_quiz
+        except (TypeError, AttributeError, KeyError, ValueError, IndexError) as exc:
+            rep.err(where, f"неверная структура полей ({type(exc).__name__}: {exc}) — сверьтесь с references/slide-types.md")
+    slides = [s for s in slides if isinstance(s, dict)]
     rf = st.get("quiz", {}).get("retakeFrom")
     if rf and rf not in ids:
         rep.err("settings.quiz.retakeFrom", f"слайда с id «{rf}» нет в курсе")
+    elif rf and has_quiz:
+        first_q = next(i for i, x in enumerate(slides) if x.get("type") == "quiz")
+        if [x.get("id") for x in slides].index(rf) > first_q:
+            rep.warn("settings.quiz.retakeFrom", "указывает на слайд после первого вопроса — пересдача начнётся с первого вопроса")
     if st.get("theme", {}).get("font") and "," not in st["theme"]["font"]:
         rep.warn("settings.theme.font", "укажите запасные шрифты через запятую, например \"'PT Sans', Arial, sans-serif\"")
     media_dir = os.path.join(course_dir, "media")
