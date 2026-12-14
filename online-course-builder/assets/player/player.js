@@ -57,7 +57,7 @@
       mediaError: 'Не удалось загрузить аудио/видео. Можно перейти дальше.',
       transcript: 'Текст диктора', hideTranscript: 'Скрыть текст',
       tabsHint: 'Откройте все разделы, чтобы продолжить', opened: 'Открыто {a} из {b}',
-      hotspotHint: 'Нажмите на все отмеченные точки на изображении',
+      hotspotHint: 'Нажмите на все отмеченные точки на изображении', hotspotEmpty: 'Здесь появится описание выбранной точки',
       attemptOf: 'Попытка {a} из {b}', attemptsUsed: 'Все попытки теста использованы — результат сохранён.'
     },
     en: {
@@ -87,7 +87,7 @@
       mediaError: 'The audio/video could not be loaded. You can continue.',
       transcript: 'Transcript', hideTranscript: 'Hide transcript',
       tabsHint: 'Open every section to continue', opened: 'Opened {a} of {b}',
-      hotspotHint: 'Click every marked point on the image',
+      hotspotHint: 'Click every marked point on the image', hotspotEmpty: 'The description of the selected point appears here',
       attemptOf: 'Attempt {a} of {b}', attemptsUsed: 'All quiz attempts are used — your result is saved.'
     }
   };
@@ -137,7 +137,9 @@
   var slides = C.slides.slice();
   slides.forEach(function (s, i) { if (!s.id) s.id = 's' + (i + 1); });
   var quizSlides = slides.filter(function (s) { return s.type === 'quiz'; });
-  if (quizSlides.length && !slides.some(function (s) { return s.type === 'results'; })) slides.push({ id: 'results', type: 'results' });
+  if (quizSlides.length && !slides.some(function (s) { return s.type === 'results'; })) {
+    slides.push({ id: slides.some(function (s) { return s.id === 'results'; }) ? 'results-auto' : 'results', type: 'results' });
+  }
 
   /* ---------- state & persistence ---------- */
   var state = { i: 0, d: {}, q: {}, o: {}, x: {}, a: 1, st: '' };
@@ -147,20 +149,23 @@
 
   function serialize() {
     var data = { v: 1, i: state.i, d: Object.keys(state.d), q: state.q, o: state.o, x: state.x, a: state.a, st: state.st };
-    var s = JSON.stringify(data);
-    // SCORM 1.2 suspend_data limit is 4096 chars — shorten stored open answers if needed (full text goes to interactions/collect)
-    var cut = 400;
-    while (s.length > 4000 && cut > 0) {
+    var s = JSON.stringify(data), MAX = 4000; // SCORM 1.2 limit is 4096 chars
+    // 1) shorten stored open answers (the full text already went to interactions / collect.url)
+    [400, 200, 100, 0].forEach(function (cut) {
+      if (s.length <= MAX) return;
       for (var k in data.o) data.o[k] = String(data.o[k]).slice(0, cut);
-      s = JSON.stringify(data); cut -= 100;
-    }
+      s = JSON.stringify(data);
+    });
+    // 2) drop the cosmetic exercise UI state: completion flags (d) and quiz answers (q) are kept
+    if (s.length > MAX) { data.x = {}; s = JSON.stringify(data); }
+    if (s.length > MAX && window.console) console.warn('[player] suspend_data is ' + s.length + ' chars (> 4096): the course has too many slides for one SCORM 1.2 package');
     return s;
   }
   function save(doCommit) {
     var s = serialize();
     if (lms) {
       SCORM.set('cmi.core.lesson_location', String(state.i));
-      SCORM.set('cmi.suspend_data', s);
+      if (!SCORM.set('cmi.suspend_data', s) && window.console) console.warn('[player] LMS rejected suspend_data (' + s.length + ' chars) — resume may lose progress');
       if (doCommit) SCORM.commit();
     } else {
       try { localStorage.setItem(LS_KEY, s); } catch (e) {}
@@ -231,6 +236,7 @@
   var elBar = h('div', { class: 'cp-progress-bar' });
   var btnMenu = S.navigation.menu ? h('button', { class: 'cp-icon cp-menu-btn', type: 'button', 'aria-label': t('menu'), title: t('menu'), 'aria-expanded': 'false', html: ICON.menu, onclick: function () { toggleMenu(); } }) : null;
   var menuPanel = h('aside', { class: 'cp-menu', hidden: true, 'aria-label': t('menu') });
+  var menuScrim = h('div', { class: 'cp-menu-scrim', hidden: true, onclick: function () { toggleMenu(false); } });
   var header = h('header', { class: 'cp-header' },
     btnMenu,
     S.logo ? h('img', { class: 'cp-logo', src: S.logo, alt: '' }) : null,
@@ -256,7 +262,7 @@
   var previewBadge = lms ? null : h('div', { class: 'cp-preview', text: t('preview') });
 
   root.appendChild(header); root.appendChild(progress); root.appendChild(stage); root.appendChild(lockHint);
-  root.appendChild(footer); root.appendChild(menuPanel); root.appendChild(overlay); if (previewBadge) root.appendChild(previewBadge);
+  root.appendChild(footer); root.appendChild(menuScrim); root.appendChild(menuPanel); root.appendChild(overlay); if (previewBadge) root.appendChild(previewBadge);
 
   /* ---------- media ---------- */
   var media = null, maxWatched = 0, gated = false;
@@ -412,7 +418,7 @@
   function toggleMenu(force) {
     var open = typeof force === 'boolean' ? force : menuPanel.hidden;
     if (open) drawMenu();
-    menuPanel.hidden = !open;
+    menuPanel.hidden = !open; menuScrim.hidden = !open;
     if (btnMenu) btnMenu.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) { var c = menuPanel.querySelector('.cp-current') || menuPanel.querySelector('button'); if (c) c.focus(); }
     else if (btnMenu) btnMenu.focus();
@@ -615,7 +621,12 @@
       var chip = h('div', { class: 'cp-chip', draggable: 'true', tabindex: '0', role: 'button', 'data-i': String(i), html: s.items[i].text });
       chip.addEventListener('dragstart', function (e) { e.dataTransfer.setData('text/plain', String(i)); chip.classList.add('cp-dragging'); });
       chip.addEventListener('dragend', function () { chip.classList.remove('cp-dragging'); });
-      chip.addEventListener('click', function (e) { e.stopPropagation(); select(chip); });
+      chip.addEventListener('click', function (e) {
+        e.stopPropagation();
+        // with another chip selected, tapping a chip that sits in a different zone means "drop here"
+        if (selected && selected !== chip && chip.parentNode !== selected.parentNode) { dropTo(chip.parentNode, selected); return; }
+        select(chip);
+      });
       chip.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(chip); } });
       return chip;
     });
@@ -895,7 +906,7 @@
     var seen = (state.x[s.id] && state.x[s.id].f) || [];
     var need = s.requireAll !== false;
     var status = h('div', { class: 'cp-hint' });
-    var detail = h('div', { class: 'cp-hs-detail', 'aria-live': 'polite' }, h('div', { class: 'cp-hs-empty', text: t('hotspotHint') }));
+    var detail = h('div', { class: 'cp-hs-detail', 'aria-live': 'polite' }, h('div', { class: 'cp-hs-empty', text: t('hotspotEmpty') }));
     function upd() { status.textContent = t('hotspotHint') + ' · ' + t('opened', { a: seen.length, b: s.spots.length }); }
     var dots = s.spots.map(function (sp, i) {
       return h('button', { class: 'cp-hs-dot' + (seen.indexOf(i) >= 0 ? ' cp-seen' : ''), type: 'button',

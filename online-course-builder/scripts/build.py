@@ -108,8 +108,8 @@ def validate(course, course_dir):
     if st.get("logo"):
         check_file(rep, course_dir, "settings.logo", st["logo"], IMAGE_EXT)
     ps = st.get("quiz", {}).get("passingScore", 80)
-    if not (isinstance(ps, (int, float)) and 0 <= ps <= 100):
-        rep.err("settings.quiz.passingScore", "должно быть число 0–100")
+    if not (isinstance(ps, int) and not isinstance(ps, bool) and 0 <= ps <= 100):
+        rep.err("settings.quiz.passingScore", "должно быть целое число 0–100 (masteryscore в SCORM 1.2 — целое)")
     att = st.get("quiz", {}).get("attempts", 0)
     if not (isinstance(att, int) and att >= 0):
         rep.err("settings.quiz.attempts", "должно быть целое число ≥ 0 (0 = без ограничений)")
@@ -264,6 +264,9 @@ def validate(course, course_dir):
                 for nid in nodes:
                     if nid not in seen:
                         rep.warn(where, f"узел {nid} недостижим")
+                if s.get("requireGoodEnding") and not any(
+                        nodes[n].get("end") and nodes[n].get("outcome") != "bad" for n in seen if n in nodes):
+                    rep.err(where, "requireGoodEnding: true, но нет достижимой концовки с outcome не «bad» — ученик застрянет")
 
     rf = st.get("quiz", {}).get("retakeFrom")
     if rf and rf not in ids:

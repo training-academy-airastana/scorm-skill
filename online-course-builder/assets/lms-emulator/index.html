@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Эмулятор LMS (SCORM 1.2)</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #182438; --muted: #475569; --line: #cbd5e1; --panel: #fff;
+    --background: #f3f6fa; --blue: #184cc7; --red: #a12820; --error-bg: #fff0ef;
+    font: 16px/1.5 system-ui, sans-serif;
+    color: var(--ink); background: var(--background);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px 24px; padding: 16px 24px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  h1, h2 { margin: 0; line-height: 1.25; }
+  h1 { font-size: clamp(1.2rem, 3vw, 1.55rem); }
+  h2 { font-size: 1rem; }
+  code, dd, #calls { font-family: ui-monospace, Consolas, monospace; }
+  header code { display: block; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  button, .toggle {
+    min-height: 44px; display: inline-flex; align-items: center; gap: 8px;
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px;
+    color: var(--ink); background: var(--panel); font: inherit; font-size: .875rem; cursor: pointer;
+  }
+  button:hover, .toggle:hover { background: var(--background); }
+  button:active { background: var(--line); }
+  button:disabled { opacity: .55; cursor: wait; }
+  #reset { color: var(--red); }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  input { accent-color: var(--blue); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(22rem, 31rem); gap: 16px; padding: 16px; }
+  iframe, aside section {
+    min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+  }
+  iframe { display: block; width: 100%; height: max(32rem, calc(100dvh - 8rem)); }
+  aside { min-width: 0; display: grid; align-content: start; gap: 12px; }
+  aside section { padding: 14px; }
+  .section-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between; }
+  .muted { color: var(--muted); font-size: .875rem; }
+  dl { margin: 8px 0 0; }
+  dl div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; border-top: 1px solid var(--line); padding: 6px 0; }
+  dt, dd { font-size: .875rem; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .scroll { margin-top: 8px; max-height: 14rem; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+  th, td { padding: 6px; text-align: left; vertical-align: top; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  th { position: sticky; top: 0; background: var(--panel); }
+  #calls { margin: 0; padding: 0; list-style: none; font-size: .8rem; overflow-wrap: anywhere; }
+  #calls li { padding: 5px; border-top: 1px solid var(--line); white-space: pre-wrap; }
+  #calls .error, #notice { color: var(--red); background: var(--error-bg); }
+  #notice { margin: 12px 16px 0; padding: 8px 12px; border-radius: 8px; }
+  @media (max-width: 900px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    header, main { padding: 12px; }
+    iframe { height: max(28rem, 70dvh); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Эмулятор LMS (SCORM 1.2)</h1>
+    <code id="course-path"></code>
+  </div>
+  <div class="actions">
+    <label class="toggle"><input id="strict" type="checkbox">Строгий режим</label>
+    <button id="restart" type="button">Перезапустить сессию</button>
+    <button id="reset" type="button">Сбросить попытку</button>
+    <button id="download" type="button">Скачать JSON отчёт</button>
+  </div>
+</header>
+<p id="notice" role="status" hidden></p>
+<main>
+  <iframe id="course" title="Курс" allow="autoplay; fullscreen"></iframe>
+  <aside aria-label="Диагностика SCORM">
+    <section aria-labelledby="cmi-heading">
+      <div class="section-head">
+        <h2 id="cmi-heading">Состояние CMI</h2>
+        <span id="session" class="muted"></span>
+      </div>
+      <dl>
+        <div><dt>Статус</dt><dd id="status"></dd></div>
+        <div><dt>Балл</dt><dd id="score"></dd></div>
+        <div><dt>Позиция</dt><dd id="location"></dd></div>
+        <div><dt>Данные возобновления</dt><dd id="suspend-length"></dd></div>
+        <div><dt>Время сессии</dt><dd id="session-time"></dd></div>
+        <div><dt>Тип запуска</dt><dd id="entry"></dd></div>
+      </dl>
+    </section>
+    <section aria-labelledby="interactions-heading">
+      <h2 id="interactions-heading">Взаимодействия <span id="count" class="muted"></span></h2>
+      <div class="scroll" tabindex="0" role="region" aria-labelledby="interactions-heading">
+        <table>
+          <thead><tr><th scope="col">ID</th><th scope="col">Тип</th><th scope="col">Ответ</th><th scope="col">Результат</th><th scope="col">Время</th></tr></thead>
+          <tbody id="interactions"></tbody>
+        </table>
+      </div>
+    </section>
+    <section aria-labelledby="log-heading">
+      <div class="section-head">
+        <h2 id="log-heading">Вызовы API</h2>
+        <span id="error-count" class="muted"></span>
+      </div>
+      <div id="log" class="scroll" tabindex="0" role="region" aria-labelledby="log-heading">
+        <ol id="calls"></ol>
+      </div>
+    </section>
+  </aside>
+</main>
+<script>
+(() => {
+  "use strict";
+
+  const errorMessages = {
+    "0": "No error", "101": "General exception", "201": "Invalid argument error",
+    "202": "Element cannot have children", "203": "Element not an array. Cannot have count",
+    "301": "Not initialized", "401": "Not implemented error",
+    "402": "Invalid set value, element is a keyword", "403": "Element is read only",
+    "404": "Element is write only", "405": "Incorrect data type"
+  };
+  const statuses = ["passed", "completed", "failed", "incomplete", "browsed", "not attempted"];
+  const interactionTypes = ["true-false", "choice", "fill-in", "matching", "performance", "likert", "sequencing", "numeric"];
+  const duration = /^\d{2,4}:[0-5]\d:[0-5]\d(?:\.\d{1,2})?$/;
+  const time = /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,2})?$/;
+  const decimal = value => /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value) && Number.isFinite(Number(value));
+  const within = (min, max) => value => decimal(value) && Number(value) >= min && Number(value) <= max;
+  const integerWithin = (min, max) => value => /^-?\d+$/.test(value) && within(min, max)(value);
+  const fits = limit => value => value.length <= limit;
+  const identifier = value => fits(255)(value) && /^[^\s\x00-\x1f\x7f]+$/.test(value);
+  const readOnly = { access: "r" };
+  const keyword = { access: "keyword" };
+  const writable = (validate, access = "rw") => ({ access, validate });
+  const score = writable(value => value === "" || within(0, 100)(value));
+  const coreFields = {
+    student_id: readOnly, student_name: readOnly, credit: readOnly, lesson_mode: readOnly,
+    entry: readOnly, total_time: readOnly, lesson_location: writable(fits(255)),
+    lesson_status: writable(value => statuses.includes(value)),
+    exit: writable(value => ["", "time-out", "suspend", "logout"].includes(value), "w"),
+    session_time: writable(value => duration.test(value), "w")
+  };
+  const scoreFields = { raw: score, min: score, max: score };
+  const interactionFields = {
+    id: writable(identifier, "w"), type: writable(value => interactionTypes.includes(value), "w"),
+    time: writable(value => time.test(value), "w"), latency: writable(value => duration.test(value), "w"),
+    weighting: writable(decimal, "w"),
+    student_response: writable((value, row) => !emulator.strict || validResponse(value, row?.type), "w"),
+    result: writable(value => ["correct", "wrong", "neutral", "unanticipated"].includes(value) || decimal(value), "w")
+  };
+  const preferenceFields = {
+    audio: writable(integerWithin(-1, 100)), language: writable(fits(255)),
+    speed: writable(integerWithin(-100, 100)), text: writable(integerWithin(-1, 1))
+  };
+  const cmiFields = {
+    suspend_data: writable(fits(4096)), launch_data: readOnly,
+    comments: writable(fits(4096)), comments_from_lms: readOnly
+  };
+
+  const $ = id => document.getElementById(id);
+  const params = new URLSearchParams(window.location.search);
+  const strictToggle = $("strict");
+  strictToggle.checked = params.get("strict") === "1";
+  let courseURL;
+  let storageKey;
+  let storageWarning = "";
+  let busy = false;
+  let lastError = "0";
+  let diagnostic = "";
+  let attempt = freshAttempt();
+  const emulator = window.LMS_EMULATOR = {
+    errors: [], calls: [], cmi: {}, session: "ready",
+    get strict() { return strictToggle.checked; },
+    set strict(enabled) { strictToggle.checked = Boolean(enabled); }
+  };
+
+  function validResponse(value, type) {
+    if (value.length > 255) return false;
+    switch (type) {
+      case "true-false": return /^[01tf]$/.test(value);
+      case "choice":
+      case "sequencing": return /^[a-z0-9](?:,[a-z0-9])*$/.test(value);
+      case "matching": return /^[a-z0-9]\.[a-z0-9](?:,[a-z0-9]\.[a-z0-9])*$/.test(value);
+      case "likert": return /^[a-z0-9]$/.test(value);
+      case "numeric": return decimal(value);
+      case "fill-in":
+      case "performance": return true;
+      default: return false;
+    }
+  }
+
+  function freshAttempt() {
+    return { cmi: null, previousExit: null, total: 0 };
+  }
+
+  function openSession() {
+    const saved = attempt.cmi;
+    emulator.cmi = {
+      core: {
+        student_id: "lms-test", student_name: "Тестовый слушатель", credit: "credit",
+        lesson_mode: "normal", lesson_status: "not attempted", lesson_location: "",
+        ...saved?.core,
+        entry: attempt.previousExit === "suspend" ? "resume" : attempt.previousExit === null ? "ab-initio" : "",
+        score: saved?.core.score ?? { raw: "", min: "", max: "" },
+        total_time: formatDuration(attempt.total), session_time: "00:00:00", exit: ""
+      },
+      suspend_data: saved?.suspend_data ?? "", launch_data: "", comments: saved?.comments ?? "",
+      comments_from_lms: "", student_data: { mastery_score: "", max_time_allowed: "", time_limit_action: "" },
+      student_preference: saved?.student_preference ?? { audio: "0", language: "", speed: "0", text: "0" },
+      objectives: saved?.objectives ?? [], interactions: saved?.interactions ?? []
+    };
+    [emulator.cmi.objectives, emulator.cmi.interactions].forEach(updateCounts);
+    emulator.session = "ready";
+    lastError = "0";
+    diagnostic = "";
+    scheduleRender();
+  }
+
+  function updateCounts(items) {
+    items._count = String(items.length);
+    for (const item of items) {
+      if (item.objectives) item.objectives._count = String(item.objectives.length);
+      if (item.correct_responses) item.correct_responses._count = String(item.correct_responses.length);
+    }
+  }
+
+  function parseDuration(value) {
+    const [hours, minutes, seconds] = value.split(":").map(Number);
+    return Math.round((hours * 3600 + minutes * 60 + seconds) * 100);
+  }
+
+  function formatDuration(value) {
+    const whole = Math.min(value, 3599999999);
+    const fields = [Math.floor(whole / 360000), Math.floor(whole / 6000) % 60, Math.floor(whole / 100) % 60];
+    const fraction = whole % 100;
+    return fields.map(value => String(value).padStart(2, "0")).join(":") +
+      (fraction ? "." + String(fraction).padStart(2, "0") : "");
+  }
+
+  function persist(finish) {
+    const core = emulator.cmi.core;
+    const next = {
+      cmi: emulator.cmi, previousExit: finish ? core.exit : attempt.previousExit,
+      total: attempt.total + (finish ? parseDuration(core.session_time) : 0)
+    };
+    // The in-memory snapshot also serves restarts when localStorage is unavailable.
+    const snapshot = JSON.stringify(next);
+    attempt = JSON.parse(snapshot);
+    if (storageKey) {
+      try { localStorage.setItem(storageKey, snapshot); }
+      catch { storageWarning = "Не удалось записать прогресс в localStorage. Он сохранится до закрытия страницы."; }
+    }
+  }
+
+  function lookup(path) {
+    if (typeof path !== "string" || !path) return { error: "201" };
+    const [root, group, ...parts] = path.split(".");
+    if (root !== "cmi") return { error: "401" };
+    const cmi = emulator.cmi;
+    const leaf = parts.at(-1) ?? group;
+    const field = (fields, key, target) => {
+      if (key === "_children") return { ...keyword, value: Object.keys(fields).join(",") };
+      return Object.hasOwn(fields, key) ? { ...fields[key], target, key } : null;
+    };
+    const count = list => ({ ...keyword, value: String(list.length) });
+    const children = names => ({ ...keyword, value: names.join(",") });
+    const validIndex = (list, index) => /^(?:0|[1-9]\d*)$/.test(index) && Number(index) <= list.length;
+    const rowField = (fields, key, row) => Object.hasOwn(fields, key) ? { ...fields[key], target: row, key } : null;
+    let element;
+    if (!parts.length) {
+      if (group === "_children") return children(["core", "suspend_data", "launch_data", "comments", "objectives", "student_data", "student_preference", "interactions"]);
+      if (group === "_version") return { ...keyword, value: "3.4" };
+      if (Object.hasOwn(cmiFields, group)) return field(cmiFields, group, cmi);
+    }
+    if (group === "core") {
+      if (parts.length === 1) {
+        element = leaf === "_children"
+          ? children(["student_id", "student_name", "lesson_location", "credit", "lesson_status", "entry", "score", "total_time", "lesson_mode", "exit", "session_time"])
+          : field(coreFields, leaf, cmi.core);
+      }
+      if (parts.length === 2 && parts[0] === "score") element = field(scoreFields, leaf, cmi.core.score);
+    }
+    if (group === "student_data" && parts.length === 1) {
+      element = field({ mastery_score: readOnly, max_time_allowed: readOnly, time_limit_action: readOnly }, leaf, cmi.student_data);
+    }
+    if (group === "student_preference" && parts.length === 1) element = field(preferenceFields, leaf, cmi.student_preference);
+    if (group === "interactions" || group === "objectives") {
+      const list = cmi[group];
+      const interactions = group === "interactions";
+      if (parts.length === 1 && leaf === "_count") return count(list);
+      if (parts.length === 1 && leaf === "_children") {
+        return children(interactions
+          ? ["id", "objectives", "time", "type", "correct_responses", "weighting", "student_response", "result", "latency"]
+          : ["id", "score", "status"]);
+      }
+      const index = parts[0];
+      if (parts.length >= 2 && validIndex(list, index)) {
+        const row = list[index] ?? (interactions ? { objectives: [], correct_responses: [] } : { score: {} });
+        if (interactions && parts.length === 2) element = rowField(interactionFields, leaf, row);
+        if (!interactions && parts.length === 2) {
+          element = rowField({ id: writable(identifier), status: coreFields.lesson_status }, leaf, row);
+        }
+        if (!interactions && parts.length === 3 && parts[1] === "score") element = field(scoreFields, leaf, row.score);
+        if (interactions && (parts[1] === "objectives" || parts[1] === "correct_responses")) {
+          const nested = row[parts[1]];
+          if (parts.length === 3 && leaf === "_count") return count(nested);
+          const nestedIndex = parts[2];
+          if (parts.length === 4 && validIndex(nested, nestedIndex)) {
+            const nestedRow = nested[nestedIndex] ?? {};
+            const fields = parts[1] === "objectives" ? { id: writable(identifier, "w") } : { pattern: writable(fits(255), "w") };
+            element = rowField(fields, leaf, nestedRow);
+            if (element) element.attachNested = () => { nested[nestedIndex] = nestedRow; };
+          }
+        }
+        if (element) {
+          element.row = row;
+          element.attach = () => {
+            element.attachNested?.();
+            list[index] = row;
+            updateCounts(list);
+          };
+        }
+      }
+    }
+    if (element) return element;
+    if (leaf === "_children") return { error: "202" };
+    if (leaf === "_count") return { error: "203" };
+    return { error: "201" };
+  }
+
+  function log(method, args, result, code = "0", detail = "") {
+    const safeArgs = args.map(value => {
+      if (value === null || ["string", "number", "boolean"].includes(typeof value)) return value;
+      return `[${typeof value}]`;
+    });
+    const call = { session: sessionNumber, time: new Date().toISOString(), method, args: safeArgs, result, code };
+    if (code !== "0") {
+      call.message = detail || errorMessages[code];
+      emulator.errors.push(call);
+    }
+    emulator.calls.push(call);
+    scheduleRender();
+    return result;
+  }
+
+  function call(method, args, result, code = "0", detail = "") {
+    lastError = code;
+    diagnostic = detail;
+    return log(method, args, result, code, detail);
+  }
+
+  function lifecycle(method, args, run) {
+    if (args.length !== 1 || args[0] !== "") return call(method, args, "false", "201");
+    if (method === "LMSInitialize" && emulator.session !== "ready") return call(method, args, "false", "101");
+    if (method !== "LMSInitialize" && emulator.session !== "active") return call(method, args, "false", "301");
+    run();
+    return call(method, args, "true");
+  }
+
+  window.API = {
+    LMSInitialize(...args) {
+      return lifecycle("LMSInitialize", args, () => { emulator.session = "active"; });
+    },
+    LMSFinish(...args) {
+      return lifecycle("LMSFinish", args, () => {
+        persist(true);
+        emulator.session = "finished";
+      });
+    },
+    LMSCommit(...args) {
+      return lifecycle("LMSCommit", args, () => persist(false));
+    },
+    LMSGetValue(...args) {
+      const method = "LMSGetValue";
+      if (emulator.session !== "active") return call(method, args, "", "301");
+      if (args.length !== 1) return call(method, args, "", "201");
+      const element = lookup(args[0]);
+      if (element.error) return call(method, args, "", element.error);
+      if (element.access === "w") return call(method, args, "", "404");
+      return call(method, args, element.value ?? element.target?.[element.key] ?? "");
+    },
+    LMSSetValue(...args) {
+      const method = "LMSSetValue";
+      if (emulator.session !== "active") return call(method, args, "false", "301");
+      if (args.length !== 2) return call(method, args, "false", "201");
+      const [key, value] = args;
+      const element = lookup(key);
+      if (element.error) return call(method, args, "false", element.error);
+      if (element.access === "keyword") return call(method, args, "false", "402");
+      if (element.access === "r") return call(method, args, "false", "403");
+      if (typeof value !== "string" || !element.validate(value, element.row)) {
+        return call(method, args, "false", "405", `Недопустимое значение для ${key}`);
+      }
+      element.target[element.key] = value;
+      element.attach?.();
+      return call(method, args, "true");
+    },
+    LMSGetLastError(...args) {
+      return log("LMSGetLastError", args, lastError);
+    },
+    LMSGetErrorString(...args) {
+      return log("LMSGetErrorString", args, Object.hasOwn(errorMessages, args[0]) ? errorMessages[args[0]] : "");
+    },
+    LMSGetDiagnostic(...args) {
+      const code = args[0] === "" || args[0] === undefined ? lastError : String(args[0]);
+      const message = code === lastError && diagnostic
+        ? diagnostic : Object.hasOwn(errorMessages, code) ? errorMessages[code] : "";
+      return log("LMSGetDiagnostic", args, message);
+    }
+  };
+
+  const iframe = $("course");
+  let sessionNumber = 1;
+  let renderedCalls = 0;
+  let renderPending = false;
+  const sessionNames = { ready: "Ожидает запуска", active: "Активна", finished: "Завершена" };
+
+  function scheduleRender() {
+    if (!renderPending) {
+      renderPending = true;
+      requestAnimationFrame(render);
+    }
+  }
+
+  function render() {
+    renderPending = false;
+    const { cmi, errors, calls } = emulator;
+    const values = {
+      status: cmi.core.lesson_status, score: cmi.core.score.raw, location: cmi.core.lesson_location,
+      "suspend-length": `${cmi.suspend_data.length} / 4096`, "session-time": cmi.core.session_time,
+      entry: cmi.core.entry, session: sessionNames[emulator.session], count: `· ${cmi.interactions.length}`,
+      "error-count": `Вызовов: ${calls.length} · Ошибок: ${errors.length}`
+    };
+    for (const [id, value] of Object.entries(values)) $(id).textContent = value || "—";
+    const rows = document.createDocumentFragment();
+    for (const item of cmi.interactions) {
+      const row = rows.appendChild(document.createElement("tr"));
+      for (const key of ["id", "type", "student_response", "result", "time"]) {
+        row.insertCell().textContent = item[key] || "—";
+      }
+    }
+    $("interactions").replaceChildren(rows);
+    const logBox = $("log");
+    const atEnd = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 16;
+    const lines = document.createDocumentFragment();
+    for (const item of calls.slice(renderedCalls)) {
+      const row = lines.appendChild(document.createElement("li"));
+      const shorten = value => {
+        const text = JSON.stringify(value) ?? String(value);
+        return text.length > 180 ? text.slice(0, 180) + "…" : text;
+      };
+      row.textContent = `№${item.session} ${item.time.slice(11, 23)} ${item.method}(${item.args.map(shorten).join(", ")}) → ${shorten(item.result)}`;
+      if (item.code !== "0") {
+        row.className = "error";
+        row.textContent += ` · Ошибка ${item.code}: ${item.message}`;
+      }
+    }
+    $("calls").append(lines);
+    renderedCalls = calls.length;
+    if (atEnd) logBox.scrollTop = logBox.scrollHeight;
+    if (storageWarning) notice(storageWarning);
+  }
+
+  function notice(message) {
+    $("notice").textContent = message;
+    $("notice").hidden = !message;
+  }
+
+  function restart(reset) {
+    if (!courseURL || busy) return;
+    busy = true;
+    $("restart").disabled = $("reset").disabled = true;
+    // Let the outgoing SCO save and finish before switching the API to the new session.
+    const onUnload = () => {
+      try {
+        if (iframe.contentWindow.location.href !== "about:blank") return;
+      } catch { return; }
+      iframe.removeEventListener("load", onUnload);
+      if (emulator.session === "active") {
+        emulator.cmi.core.exit ||= "suspend";
+        window.API.LMSFinish("");
+      }
+      if (reset) {
+        attempt = freshAttempt();
+        emulator.calls.length = emulator.errors.length = 0;
+        renderedCalls = 0;
+        $("calls").replaceChildren();
+        sessionNumber = 0;
+        try { localStorage.removeItem(storageKey); }
+        catch { storageWarning = "Не удалось очистить localStorage. Данные текущей страницы сброшены."; }
+      }
+      sessionNumber++;
+      openSession();
+      iframe.src = courseURL.href;
+      busy = false;
+      $("restart").disabled = $("reset").disabled = false;
+    };
+    iframe.addEventListener("load", onUnload);
+    iframe.src = "about:blank";
+  }
+
+  $("restart").addEventListener("click", () => restart(false));
+  $("reset").addEventListener("click", () => {
+    if (window.confirm("Удалить прогресс и журнал этой попытки?")) restart(true);
+  });
+  $("download").addEventListener("click", () => {
+    const report = { course: courseURL?.href ?? "", exportedAt: new Date().toISOString(), ...emulator };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "scorm-1.2-report.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  const path = params.get("course") || "course/index.html";
+  $("course-path").textContent = path;
+  try {
+    const candidate = new URL(path, window.location.href);
+    const localFile = candidate.protocol === "file:" && window.location.protocol === "file:" && candidate.host === window.location.host;
+    const sameServer = ["http:", "https:"].includes(candidate.protocol) && candidate.origin === window.location.origin;
+    if ((!localFile && !sameServer) || candidate.pathname === window.location.pathname) throw new Error();
+    courseURL = candidate;
+    storageKey = `scorm12-emulator:${courseURL.origin}${courseURL.pathname}`;
+  } catch {
+    notice("Параметр course должен указывать на страницу курса на том же сервере или на локальный файл.");
+  }
+  if (courseURL) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey));
+      if (saved?.cmi?.core && Array.isArray(saved.cmi.interactions) && Array.isArray(saved.cmi.objectives)) attempt = saved;
+    } catch {
+      storageWarning = "Не удалось прочитать сохранённую попытку из localStorage.";
+    }
+    if (courseURL.protocol === "file:") {
+      notice("При открытии с диска браузер может скрыть API от курса. Откройте обе страницы через один локальный HTTP-сервер.");
+    }
+    iframe.src = courseURL.href;
+  } else {
+    $("restart").disabled = $("reset").disabled = true;
+  }
+  openSession();
+})();
+</script>
+</body>
+</html>
